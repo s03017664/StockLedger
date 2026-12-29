@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0E3460" />
+  <title>股帳通 v1.2 — 港股全成本與動態打和價帳本</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Desktop / Tablet / Fold Navigation Rail -->
+    <aside class="nav-rail" aria-label="主導覽">
+      <div class="brand-header">
+        <img src="./icon.svg" alt="股帳通圖示" />
+        <div class="brand-text">
+          <div class="brand-title">股帳通 v1.2</div>
+          <div class="brand-sub">StockLedger · 港股全成本</div>
+        </div>
+      </div>
+
+      <nav class="nav-items">
+        <button class="nav-btn active" data-view="dashboard">
+          <span>📊</span><span class="nav-label">戶口總覽</span>
+        </button>
+        <button class="nav-btn" data-view="simulator">
+          <span>🎯</span><span class="nav-label">目標與溝貨</span>
+        </button>
+        <button class="nav-btn" data-view="history">
+          <span>🧾</span><span class="nav-label">交易與派息</span>
+        </button>
+        <button class="nav-btn" data-view="settings">
+          <span>⚙️</span><span class="nav-label">收費與備份</span>
+        </button>
+      </nav>
+
+      <div class="nav-footer">
+        <button class="btn btn-gold" id="btnVoiceSidebar" title="廣東話語音記帳 (快捷鍵 V)">
+          <span>🎙️</span><span class="nav-label">廣東話語音記帳</span>
+        </button>
+        <div class="shortcut-hint">
+          <strong>鍵盤快捷鍵</strong><br />
+          <code>N</code> 新增交易 · <code>D</code> 新增派息<br />
+          <code>V</code> 語音記帳 · <code>Esc</code> 關閉視窗
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="mobile-brand">
+            <img src="./icon.svg" alt="股帳通" />
+            <span>股帳通 v1.2</span>
+          </div>
+          <div class="stock-selector-wrap">
+            <select id="stockSelect" class="stock-select" aria-label="選擇股票"></select>
+            <button class="btn btn-sm" id="btnAddStock" title="加入其他港股代號">+ 股票</button>
+            <span id="stockTypeBadge" class="badge badge-etf">ETF 免印花稅</span>
+            <span id="brokerBadge" class="badge badge-preset">恒生優越理財</span>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button class="btn btn-gold btn-sm" id="btnVoiceTop">🎙️ 語音</button>
+          <button class="btn btn-primary btn-sm" id="btnNewTrade">+ 記帳</button>
+          <button class="btn btn-sm" id="btnNewDividend">+ 派息</button>
+          <button class="btn btn-icon btn-sm" id="btnThemeToggle" title="切換淺色/深色/跟隨系統">🌓</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- Sample Data Banner -->
+        <div id="sampleBanner" class="banner banner-info" style="display:none;">
+          <div>📌 目前載入了 <strong>02800 盈富基金範例資料</strong>，方便你試用打和價及全成本拆解。準備記錄真實戶口時可一鍵清空。</div>
+          <button class="btn btn-danger btn-sm" id="btnClearSampleTop">🗑️ 清空範例資料</button>
+        </div>
+
+        <!-- 02800 Semi-annual Dividend Reminder -->
+        <div id="dividendReminderBanner" class="banner banner-gold" style="display:none;">
+          <div>
+            <strong>📅 02800 半年派息溫馨提示（<span id="divReminderPeriod"></span>）</strong>：
+            <span id="divReminderMsg"></span>
+          </div>
+          <button class="btn btn-gold btn-sm" id="btnQuickAddDiv">記錄派息</button>
+        </div>
+
+        <!-- ==================== VIEW 1: DASHBOARD ==================== -->
+        <section id="view-dashboard" class="view-section active">
+          <!-- Hero Card -->
+          <div class="hero-card">
+            <div class="hero-top">
+              <div>
+                <div class="hero-label">扣晒所有手續費後・即時套現淨額（<span id="heroStockTitle">02800 盈富基金</span>）</div>
+                <div class="hero-main-value num" id="heroNetCashOut">HK$0.00</div>
+                <div class="hero-sub-row">
+                  <span id="heroUnrealizedPill" class="pill pill-gain num">現時帳面淨盈虧 +HK$0.00 (+0.00%)</span>
+                  <span class="hero-label num" id="heroHoldingInfo">持倉 0 股 (0 手) · 均價 HK$0.000</span>
+                </div>
+              </div>
+
+              <div class="live-price-box">
+                <div class="hero-label">即時市價試算（HK$ / 股）</div>
+                <div class="live-price-row">
+                  <button class="step-btn" id="btnPriceMinus">-0.05</button>
+                  <input type="number" id="livePriceInput" class="live-price-input num" step="0.01" min="0" />
+                  <button class="step-btn" id="btnPricePlus">+0.05</button>
+                </div>
+                <div class="hero-kpi-sub num" id="heroMarketValueSub">總市值 HK$0.00 · 預計賣出費 HK$0.00</div>
+              </div>
+            </div>
+
+            <div class="hero-kpis">
+              <div class="hero-kpi highlight">
+                <div class="hero-label">🎯 最低平手賣出價（打和價）</div>
+                <div class="hero-kpi-val num" id="kpiBreakEven" style="color:#FFE066;">HK$0.000</div>
+                <div class="hero-kpi-sub num" id="kpiBreakEvenDiff">距離現價 --</div>
+              </div>
+              <div class="hero-kpi">
+                <div class="hero-label">🏦 戶口累計總盈虧（跨周期）</div>
+                <div class="hero-kpi-val num" id="kpiAccountTotal">HK$0.00</div>
+                <div class="hero-kpi-sub num" id="kpiRealizedSub">已實現 HK$0.00</div>
+              </div>
+              <div class="hero-kpi">
+                <div class="hero-label">💰 累計實收股息（已扣成本）</div>
+                <div class="hero-kpi-val num" id="kpiNetDiv">HK$0.00</div>
+                <div class="hero-kpi-sub num" id="kpiDivFeeSub">代收費 HK$0.00</div>
+              </div>
+              <div class="hero-kpi">
+                <div class="hero-label">🏛️ 累計存倉費（證券保管費）</div>
+                <div class="hero-kpi-val num" id="kpiCustody">HK$0.00</div>
+                <div class="hero-kpi-sub num" id="kpiCustodyMonths">0 個月 × HK$15/月</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Two-Column Breakdown + Dynamic Break-Even Slider -->
+          <div class="grid-2">
+            <!-- Full Cost Breakdown Card -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">📋 全成本拆解明細單</div>
+                  <div class="card-subtitle">精準列明每一筆買入、存倉、賣出費用與股息扣減</div>
+                </div>
+              </div>
+              <div class="breakdown-list" id="costBreakdownList"></div>
+            </div>
+
+            <!-- Dynamic Break-Even Simulator Card -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">📈 動態平手價推演（存倉費影響）</div>
+                  <div class="card-subtitle">拖動滑桿模擬「再多持有 N 個月」對打和價嘅影響</div>
+                </div>
+              </div>
+
+              <div class="breakeven-spotlight">
+                <div class="card-subtitle">最低平手賣出價（令賣出淨套現 = 淨投入總成本）</div>
+                <div class="breakeven-big num" id="simBreakEvenBig">HK$0.000</div>
+                <div class="num" style="font-size:13px;" id="simBreakEvenVsAvg">較平均買入價需升 --</div>
+                <div class="num" style="font-size:13px;margin-top:4px;" id="simBreakEvenVsLive">較現時市價需升 --</div>
+
+                <div class="slider-wrap">
+                  <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:700;margin-bottom:6px;">
+                    <span>模擬再多持有：<span id="extraMonthsLabel" class="num">0</span> 個月</span>
+                    <span id="extraCustodyCostLabel" class="num muted">+HK$0.00 存倉費</span>
+                  </div>
+                  <input type="range" id="extraMonthsSlider" min="0" max="36" value="0" step="1" />
+                  <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);margin-top:4px;">
+                    <span>今日 (0個月)</span>
+                    <span>1年 (12個月)</span>
+                    <span>2年 (24個月)</span>
+                    <span>3年 (36個月)</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card-subtitle" style="line-height:1.6;">
+                💡 <strong>計算公式</strong>：<br />
+                <code>賣出淨套現(P) − (買入貨值 + 買入總費用 + 累計存倉費 − 累計實收股息) = 0</code><br />
+                已自動處理恒生賣出佣金最低 HK$100 分段邊界及港股 ETF 免印花稅規則。
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick Target Preview on Dashboard -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">🏆 目標盈利階梯試算表</div>
+                <div class="card-subtitle">已計入賣出佣金、交易所雜費、累計存倉費並扣除已收股息</div>
+              </div>
+              <button class="btn btn-sm" id="btnGoSimulator">前往溝貨模擬 →</button>
+            </div>
+            <div style="overflow-x:auto;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>盈利目標</th>
+                    <th class="text-right">目標淨賺 (HK$)</th>
+                    <th class="text-right">所需賣出價 (HK$)</th>
+                    <th class="text-right">距離現價幅度</th>
+                  </tr>
+                </thead>
+                <tbody id="targetLadderBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 2: SIMULATOR ==================== -->
+        <section id="view-simulator" class="view-section">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">🧮 溝貨模擬器（Averaging Down）</div>
+                  <div class="card-subtitle">輸入假設加注手數及股價，即時對比前後平均成本與新平手價</div>
+                </div>
+              </div>
+
+              <div class="form-grid">
+                <div class="form-group">
+                  <label class="form-label" for="simAddLots">假設再買入手數（每手 <span id="simLotSizeHint">500</span> 股）</label>
+                  <input type="number" id="simAddLots" class="input-field num" min="1" step="1" value="1" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="simAddPrice">假設買入股價（HK$）</label>
+                  <input type="number" id="simAddPrice" class="input-field num" min="0.01" step="0.05" value="21.00" />
+                </div>
+              </div>
+
+              <div id="simCompareResult" style="margin-top:16px;"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">🏆 目標盈利階梯（詳情）</div>
+                  <div class="card-subtitle">按目前持倉與模擬存倉月數計算</div>
+                </div>
+              </div>
+              <div style="overflow-x:auto;">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>目標</th>
+                      <th class="text-right">淨賺 (HK$)</th>
+                      <th class="text-right">所需賣出價</th>
+                      <th class="text-right">距現價</th>
+                    </tr>
+                  </thead>
+                  <tbody id="targetLadderBody2"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 3: HISTORY ==================== -->
+        <section id="view-history" class="view-section">
+          <div class="card">
+            <div class="card-header" style="flex-wrap:wrap;">
+              <div>
+                <div class="card-title">🧾 交易與派息時間軸</div>
+                <div class="card-subtitle">支援搜尋、篩選、編輯及刪除；清倉後歷史盈虧依然保留於戶口累計</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input type="text" id="historySearch" class="input-field" placeholder="搜尋代號、日期或備註..." style="width:200px;" />
+                <select id="historyFilter" class="input-field">
+                  <option value="ALL">全部紀錄</option>
+                  <option value="BUY">只看買入</option>
+                  <option value="SELL">只看賣出</option>
+                  <option value="DIV">只看派息</option>
+                </select>
+                <button class="btn btn-primary btn-sm" id="btnHistoryNewTrade">+ 交易</button>
+                <button class="btn btn-sm" id="btnHistoryNewDiv">+ 派息</button>
+              </div>
+            </div>
+            <div id="timelineContainer" class="timeline"></div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 4: SETTINGS & BACKUP ==================== -->
+        <section id="view-settings" class="view-section">
+          <div class="grid-2">
+            <!-- Broker & Fee Settings -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">🏦 券商收費預設與微調</div>
+                  <div class="card-subtitle">一鍵切換恒生銀行收費級別，或自訂任意券商費率</div>
+                </div>
+              </div>
+
+              <div class="form-grid">
+                <div class="form-group full">
+                  <label class="form-label" for="brokerPresetSelect">券商收費方案</label>
+                  <select id="brokerPresetSelect" class="input-field">
+                    <option value="HSB_PRESTIGE">恒生銀行（優越理財）— 存入費 $2.5/手、存倉費 $15/月</option>
+                    <option value="HSB_GENERAL">恒生銀行（一般客戶）— 存入費 $5.0/手、存倉費 $25/月</option>
+                    <option value="CUSTOM">自訂券商（手動微調以下所有參數）</option>
+                  </select>
+                </div>
+
+                <div class="form-group">
+                  <label class="form-label">經紀佣金率 (%)</label>
+                  <input type="number" id="cfgCommRate" class="input-field num" step="0.01" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label">最低佣金 (HK$)</label>
+                  <input type="number" id="cfgCommMin" class="input-field num" step="1" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label">買入存入費 (HK$/手)</label>
+                  <input type="number" id="cfgDepPerLot" class="input-field num" step="0.5" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label">存入費最低 / 上限 (HK$)</label>
+                  <div style="display:flex;gap:6px;">
+                    <input type="number" id="cfgDepMin" class="input-field num" style="width:50%;" />
+                    <input type="number" id="cfgDepMax" class="input-field num" style="width:50%;" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">每月存倉費 (HK$/月)</label>
+                  <input type="number" id="cfgCustody" class="input-field num" step="1" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label">代收股息費率 (%) / 最低 (HK$)</label>
+                  <div style="display:flex;gap:6px;">
+                    <input type="number" id="cfgDivRate" class="input-field num" step="0.1" style="width:50%;" />
+                    <input type="number" id="cfgDivMin" class="input-field num" step="1" style="width:50%;" />
+                  </div>
+                </div>
+              </div>
+
+              <div style="margin-top:14px;display:flex;justify-content:flex-end;">
+                <button class="btn btn-primary" id="btnSaveFeeConfig">儲存收費設定</button>
+              </div>
+            </div>
+
+            <!-- Appearance & Backup -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">🎨 外觀、習慣與資料同步備份</div>
+                  <div class="card-subtitle">與 Android APK 共用完全一致嘅 JSON 格式</div>
+                </div>
+              </div>
+
+              <div class="form-grid">
+                <div class="form-group">
+                  <label class="form-label" for="themeSelect">顯示主題</label>
+                  <select id="themeSelect" class="input-field">
+                    <option value="SYSTEM">跟隨系統</option>
+                    <option value="LIGHT">淺色模式</option>
+                    <option value="DARK">深色模式</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="colorSchemeSelect">盈虧顏色習慣</label>
+                  <select id="colorSchemeSelect" class="input-field">
+                    <option value="GREEN_UP_RED_DOWN">升綠跌紅（港股/國際常見）</option>
+                    <option value="RED_UP_GREEN_DOWN">升紅跌綠（傳統/內地/美股中資）</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style="margin-top:18px;display:flex;flex-direction:column;gap:10px;">
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button class="btn btn-primary" id="btnExportJson">📤 匯出完整 JSON 備份</button>
+                  <button class="btn" id="btnExportCsv">📊 匯出 Excel CSV 報表</button>
+                </div>
+
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:12px;background:var(--surface-2);border-radius:10px;">
+                  <select id="importModeSelect" class="input-field" style="font-size:13px;">
+                    <option value="MERGE">匯入模式：合併紀錄（保留現有）</option>
+                    <option value="OVERWRITE">匯入模式：完全覆蓋（還原備份）</option>
+                  </select>
+                  <button class="btn" id="btnImportJson">📥 匯入 JSON 備份</button>
+                  <input type="file" id="importFileInput" accept=".json,application/json" style="display:none;" />
+                </div>
+
+                <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--border);">
+                  <button class="btn btn-danger" id="btnClearAllData">🗑️ 清空範例 / 重置所有資料</button>
+                  <button class="btn" id="btnLoadSampleData">✨ 重新載入 02800 範例資料</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="bottom-nav" aria-label="手機底部導覽">
+    <button class="bottom-nav-btn active" data-view="dashboard"><span>📊</span><span>總覽</span></button>
+    <button class="bottom-nav-btn" data-view="simulator"><span>🎯</span><span>模擬</span></button>
+    <button class="bottom-nav-btn" data-view="history"><span>🧾</span><span>紀錄</span></button>
+    <button class="bottom-nav-btn" data-view="settings"><span>⚙️</span><span>設定</span></button>
+  </nav>
+
+  <!-- ==================== MODAL: ADD / EDIT TRADE ==================== -->
+  <div class="modal-backdrop" id="tradeModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="tradeModalTitle">新增股票交易</h3>
+        <button class="btn btn-sm" data-close-modal="tradeModal">✕</button>
+      </div>
+      <form id="tradeForm">
+        <input type="hidden" id="tradeId" />
+        <div class="form-grid">
+          <div class="form-group">
+            <label class="form-label">交易方向</label>
+            <select id="tradeType" class="input-field">
+              <option value="BUY">買入 (BUY)</option>
+              <option value="SELL">賣出 (SELL)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">交易日期</label>
+            <input type="date" id="tradeDate" class="input-field" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">股票代號（5位數）</label>
+            <input type="text" id="tradeStockCode" class="input-field num" value="02800" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">每手股數</label>
+            <input type="number" id="tradeLotSize" class="input-field num" min="1" value="500" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">手數</label>
+            <input type="number" id="tradeLots" class="input-field num" min="0.01" step="1" value="1" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">成交股價（HK$）</label>
+            <input type="number" id="tradePrice" class="input-field num" min="0.001" step="0.01" required />
+          </div>
+          <div class="form-group full" id="sameDayExemptWrap">
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+              <input type="checkbox" id="tradeSameDayExempt" />
+              <span>交收前即日賣出（豁免買入證券存入費）</span>
+            </label>
+          </div>
+          <div class="form-group full">
+            <label class="form-label">手動覆寫總手續費（留空則按恒生標準自動計算）</label>
+            <input type="number" id="tradeFeeOverride" class="input-field num" step="0.01" placeholder="留空自動計算" />
+          </div>
+          <div class="form-group full">
+            <label class="form-label">備註</label>
+            <input type="text" id="tradeNote" class="input-field" placeholder="例如：分批吸納 / 止賺減持" />
+          </div>
+        </div>
+        <div id="tradeFeePreview" style="margin-top:12px;padding:10px 12px;background:var(--surface-2);border-radius:10px;font-size:12.5px;" class="num"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn" data-close-modal="tradeModal">取消</button>
+          <button type="submit" class="btn btn-primary">儲存交易</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ADD / EDIT DIVIDEND ==================== -->
+  <div class="modal-backdrop" id="dividendModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="divModalTitle">新增派息紀錄</h3>
+        <button class="btn btn-sm" data-close-modal="dividendModal">✕</button>
+      </div>
+      <form id="dividendForm">
+        <input type="hidden" id="divId" />
+        <div class="form-grid">
+          <div class="form-group">
+            <label class="form-label">股票代號</label>
+            <input type="text" id="divStockCode" class="input-field num" value="02800" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">記錄方式</label>
+            <select id="divMode" class="input-field">
+              <option value="PER_SHARE">按每股派息 × 持股數</option>
+              <option value="NET_DIRECT">直接輸入實收總額</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">除淨日</label>
+            <input type="date" id="divExDate" class="input-field" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">派息日</label>
+            <input type="date" id="divPayDate" class="input-field" required />
+          </div>
+          <div class="form-group" id="divSharesGroup">
+            <label class="form-label">當時持股數</label>
+            <input type="number" id="divShares" class="input-field num" min="1" step="1" />
+          </div>
+          <div class="form-group" id="divPerShareGroup">
+            <label class="form-label">每股派息（HK$）</label>
+            <input type="number" id="divPerShare" class="input-field num" min="0.0001" step="0.01" />
+          </div>
+          <div class="form-group" id="divNetDirectGroup" style="display:none;">
+            <label class="form-label">實收股息總額（HK$）</label>
+            <input type="number" id="divNetDirect" class="input-field num" min="0" step="0.01" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">恒生代收股息費（HK$，可手動改）</label>
+            <input type="number" id="divFee" class="input-field num" min="0" step="0.01" value="30" />
+          </div>
+          <div class="form-group full">
+            <label class="form-label">備註</label>
+            <input type="text" id="divNote" class="input-field" placeholder="例如：2026年中期派息" />
+          </div>
+        </div>
+        <div id="divPreviewBox" style="margin-top:12px;padding:10px 12px;background:var(--gain-bg);border-radius:10px;font-size:13px;" class="num"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn" data-close-modal="dividendModal">取消</button>
+          <button type="submit" class="btn btn-primary">儲存派息</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: CANTONESE VOICE INPUT ==================== -->
+  <div class="modal-backdrop" id="voiceModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>🎙️ 廣東話語音記帳</h3>
+        <button class="btn btn-sm" data-close-modal="voiceModal">✕</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <p class="card-subtitle">
+          直接講出交易，例如：「<strong>今日買咗 2800 兩手 22個半</strong>」或「<strong>賣出 2800 一手 24蚊</strong>」。
+        </p>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-gold" id="btnStartSpeech" style="flex:1;">🎙️ 開始廣東話錄音</button>
+        </div>
+        <div id="voiceStatus" class="card-subtitle">等待語音輸入...</div>
+        <div class="form-group">
+          <label class="form-label">識別文字（亦可手動修改或直接輸入測試）</label>
+          <input type="text" id="voiceTranscriptInput" class="input-field" placeholder="例如：今日買咗 2800 兩手 22個半" />
+        </div>
+        <div id="voiceParsedPreview" style="padding:10px 12px;background:var(--surface-2);border-radius:10px;font-size:13px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-close-modal="voiceModal">取消</button>
+        <button type="button" class="btn btn-primary" id="btnApplyVoice">預填至記帳表單</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="./engine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

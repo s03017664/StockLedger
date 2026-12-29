@@ -1,0 +1,78 @@
+name: Build & Release StockLedger APK
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Decode Android Keystore
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        shell: bash
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build Signed Release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle -p android assembleRelease --no-daemon
+
+      - name: Prepare versioned APK
+        id: pkg
+        shell: bash
+        run: |
+          VERSION_NAME=$(grep -E 'versionName\s*=' android/app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          APK_NAME="StockLedger-v${VERSION_NAME}.apk"
+          mkdir -p dist
+          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk "dist/${APK_NAME}"
+          else
+            cp android/app/build/outputs/apk/release/app-release-unsigned.apk "dist/${APK_NAME}"
+          fi
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          ls -lh dist/
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pkg.outputs.apk_name }}
+          path: dist/${{ steps.pkg.outputs.apk_name }}
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: 股帳通 v${{ steps.pkg.outputs.version_name }}
+          body: |
+            ## 股帳通 v${{ steps.pkg.outputs.version_name }} (StockLedger)
+            - 專為香港個人投資者（預設聚焦 02800 盈富基金）設計的港股記帳、恒生銀行全成本拆解與動態打和價計算 App。
+            - 支援手機、Galaxy Z Fold 7 展開雙欄、平板與桌面 Web PWA。
+            - 已簽署 Release APK，固定 `applicationId = com.personal.stockledger`，後續版本可直接覆蓋升級不遺失資料。
+          files: dist/${{ steps.pkg.outputs.apk_name }}
+          generate_release_notes: false

@@ -1,0 +1,21 @@
+{
+  "name": "股帳通 v1.2 — 港股全成本與打和價帳本",
+  "short_name": "股帳通 v1.2",
+  "description": "專為香港個人投資者設計的股票記帳、恒生銀行全成本拆解、動態打和價計算、溝貨模擬與派息管理工具。",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#071B33",
+  "theme_color": "#0E3460",
+  "lang": "zh-HK",
+  "categories": ["finance", "productivity"],
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
