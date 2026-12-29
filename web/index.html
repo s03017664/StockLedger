@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0E3460" />
-  <title>股帳通 v1.2 — 港股全成本與動態打和價帳本</title>
+  <title>股帳通 v1.2 — 港股即時報價、歷史均價與動態打和價帳本</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
@@ -41,10 +41,13 @@
         <button class="btn btn-gold" id="btnVoiceSidebar" title="廣東話語音記帳 (快捷鍵 V)">
           <span>🎙️</span><span class="nav-label">廣東話語音記帳</span>
         </button>
+        <button class="btn" id="btnOcrSidebar" title="貼上恒生單據文字自動識別">
+          <span>📄</span><span class="nav-label">單據文字識別</span>
+        </button>
         <div class="shortcut-hint">
           <strong>鍵盤快捷鍵</strong><br />
-          <code>N</code> 新增交易 · <code>D</code> 新增派息<br />
-          <code>V</code> 語音記帳 · <code>Esc</code> 關閉視窗
+          <code>R</code> 刷新報價 · <code>N</code> 新增交易<br />
+          <code>D</code> 新增派息 · <code>V</code> 語音記帳
         </div>
       </div>
     </aside>
@@ -67,6 +70,7 @@
 
         <div class="topbar-actions">
           <button class="btn btn-gold btn-sm" id="btnVoiceTop">🎙️ 語音</button>
+          <button class="btn btn-sm" id="btnOcrTop">📄 單據</button>
           <button class="btn btn-primary btn-sm" id="btnNewTrade">+ 記帳</button>
           <button class="btn btn-sm" id="btnNewDividend">+ 派息</button>
           <button class="btn btn-icon btn-sm" id="btnThemeToggle" title="切換淺色/深色/跟隨系統">🌓</button>
@@ -76,7 +80,7 @@
       <main class="content">
         <!-- Sample Data Banner -->
         <div id="sampleBanner" class="banner banner-info" style="display:none;">
-          <div>📌 目前載入了 <strong>02800 盈富基金範例資料</strong>，方便你試用打和價及全成本拆解。準備記錄真實戶口時可一鍵清空。</div>
+          <div>📌 目前載入了 <strong>02800 盈富基金範例資料</strong>，方便你試用即時報價、歷史均價圖及打和價計算。準備記錄真實戶口時可一鍵清空。</div>
           <button class="btn btn-danger btn-sm" id="btnClearSampleTop">🗑️ 清空範例資料</button>
         </div>
 
@@ -101,16 +105,26 @@
                   <span id="heroUnrealizedPill" class="pill pill-gain num">現時帳面淨盈虧 +HK$0.00 (+0.00%)</span>
                   <span class="hero-label num" id="heroHoldingInfo">持倉 0 股 (0 手) · 均價 HK$0.000</span>
                 </div>
+                <div class="quote-meta-row">
+                  <span id="liveQuoteBadge" class="num">今日升跌：--</span>
+                  <span id="liveQuoteTimestamp">最後更新：--</span>
+                </div>
               </div>
 
               <div class="live-price-box">
-                <div class="hero-label">即時市價試算（HK$ / 股）</div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <div class="hero-label">即時市價 / 模擬試算 (HK$)</div>
+                  <button class="btn btn-gold btn-sm" id="btnRefreshQuote" style="padding:4px 10px;font-size:12px;">🔄 刷新即時股價</button>
+                </div>
                 <div class="live-price-row">
                   <button class="step-btn" id="btnPriceMinus">-0.05</button>
                   <input type="number" id="livePriceInput" class="live-price-input num" step="0.01" min="0" />
                   <button class="step-btn" id="btnPricePlus">+0.05</button>
                 </div>
-                <div class="hero-kpi-sub num" id="heroMarketValueSub">總市值 HK$0.00 · 預計賣出費 HK$0.00</div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;">
+                  <div class="hero-kpi-sub num" id="heroMarketValueSub" style="margin:0;">總市值 HK$0.00</div>
+                  <button class="step-btn" id="btnResetLivePrice" style="display:none;padding:3px 8px;font-size:11px;">重設真實市價</button>
+                </div>
               </div>
             </div>
 
@@ -138,9 +152,94 @@
             </div>
           </div>
 
+          <!-- Historical Average & High/Low Trend Analysis Card -->
+          <div class="card">
+            <div class="card-header" style="flex-wrap:wrap;">
+              <div>
+                <div class="card-title">📈 歷史均價趨勢與高低位分析（<span id="histStockLabel">02800</span>）</div>
+                <div class="card-subtitle" id="histUpdatedSub">離線快取日線走勢 · 疊加均買價與動態平手線</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <div class="seg-group" id="histRangeGroup">
+                  <button class="seg-btn" data-range="6M">6M</button>
+                  <button class="seg-btn active" data-range="1Y">1Y</button>
+                  <button class="seg-btn" data-range="2Y">2Y</button>
+                  <button class="seg-btn" data-range="CUSTOM">自訂</button>
+                </div>
+                <label style="font-size:12px;display:flex;align-items:center;gap:4px;cursor:pointer;">
+                  <input type="checkbox" id="chkShowMA20" checked /> MA20
+                </label>
+                <label style="font-size:12px;display:flex;align-items:center;gap:4px;cursor:pointer;">
+                  <input type="checkbox" id="chkShowMA50" /> MA50
+                </label>
+              </div>
+            </div>
+
+            <div id="customRangeRow" style="display:none;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
+              <span class="form-label">起止日期：</span>
+              <input type="date" id="histCustomStart" class="input-field" style="padding:5px 8px;font-size:12px;" />
+              <span>至</span>
+              <input type="date" id="histCustomEnd" class="input-field" style="padding:5px 8px;font-size:12px;" />
+            </div>
+
+            <!-- High / Low / Avg KPIs -->
+            <div class="grid-3" style="margin-bottom:10px;">
+              <div class="breakdown-item">
+                <div>
+                  <div class="form-label">區間最高位</div>
+                  <div class="breakdown-sub num" id="histHighDate">--</div>
+                </div>
+                <div class="breakdown-val num" id="histHighVal">--</div>
+              </div>
+              <div class="breakdown-item">
+                <div>
+                  <div class="form-label">區間最低位</div>
+                  <div class="breakdown-sub num" id="histLowDate">--</div>
+                </div>
+                <div class="breakdown-val num" id="histLowVal">--</div>
+              </div>
+              <div class="breakdown-item">
+                <div>
+                  <div class="form-label">區間均價 (Average)</div>
+                  <div class="breakdown-sub num" id="histVsAvgSub">--</div>
+                </div>
+                <div class="breakdown-val num" id="histAvgVal">--</div>
+              </div>
+            </div>
+
+            <!-- Percentile Progress Bar -->
+            <div style="padding:10px 12px;background:var(--surface-2);border-radius:11px;margin-bottom:8px;">
+              <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;">
+                <span id="histPercentileText" class="num">現價區間分位：--</span>
+                <span id="histZoneBadge" class="badge badge-etf">--</span>
+              </div>
+              <div class="percentile-bar-track">
+                <div class="percentile-marker" id="histPercentileMarker" style="left:50%;"></div>
+              </div>
+              <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);" class="num">
+                <span id="histBarMin">低位 --</span>
+                <span>50% 中位</span>
+                <span id="histBarMax">高位 --</span>
+              </div>
+            </div>
+
+            <!-- Interactive Chart Canvas -->
+            <div class="chart-canvas-wrap">
+              <canvas id="historyChartCanvas"></canvas>
+              <div id="historyChartTooltip" class="chart-tooltip num"></div>
+            </div>
+            <div class="legend-row">
+              <span><span class="legend-dot" style="background:#3b82f6;"></span>收市價</span>
+              <span><span class="legend-dot" style="background:#a855f7;"></span>區間均價</span>
+              <span><span class="legend-dot" style="background:#f59e0b;"></span>MA20</span>
+              <span><span class="legend-dot" style="background:#06b6d4;"></span>MA50</span>
+              <span><span class="legend-dot" style="background:#22c58b;"></span>平均買入價（虛線）</span>
+              <span><span class="legend-dot" style="background:#f5b700;"></span>動態平手價（虛線）</span>
+            </div>
+          </div>
+
           <!-- Two-Column Breakdown + Dynamic Break-Even Slider -->
           <div class="grid-2">
-            <!-- Full Cost Breakdown Card -->
             <div class="card">
               <div class="card-header">
                 <div>
@@ -151,7 +250,6 @@
               <div class="breakdown-list" id="costBreakdownList"></div>
             </div>
 
-            <!-- Dynamic Break-Even Simulator Card -->
             <div class="card">
               <div class="card-header">
                 <div>
@@ -181,10 +279,15 @@
                 </div>
               </div>
 
-              <div class="card-subtitle" style="line-height:1.6;">
-                💡 <strong>計算公式</strong>：<br />
-                <code>賣出淨套現(P) − (買入貨值 + 買入總費用 + 累計存倉費 − 累計實收股息) = 0</code><br />
-                已自動處理恒生賣出佣金最低 HK$100 分段邊界及港股 ETF 免印花稅規則。
+              <!-- Daily Net P&L Trend Mini Chart -->
+              <div style="margin-top:12px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <strong style="font-size:13.5px;">📉 每日扣費後淨盈虧走勢圖</strong>
+                  <span class="card-subtitle">每次刷新報價自動記錄</span>
+                </div>
+                <div class="chart-canvas-wrap compact">
+                  <canvas id="pnlChartCanvas"></canvas>
+                </div>
               </div>
             </div>
           </div>
@@ -346,11 +449,11 @@
               </div>
             </div>
 
-            <!-- Appearance & Backup -->
+            <!-- Appearance, Quotes & Backup -->
             <div class="card">
               <div class="card-header">
                 <div>
-                  <div class="card-title">🎨 外觀、習慣與資料同步備份</div>
+                  <div class="card-title">🎨 外觀、自動報價與資料同步備份</div>
                   <div class="card-subtitle">與 Android APK 共用完全一致嘅 JSON 格式</div>
                 </div>
               </div>
@@ -370,6 +473,22 @@
                     <option value="GREEN_UP_RED_DOWN">升綠跌紅（港股/國際常見）</option>
                     <option value="RED_UP_GREEN_DOWN">升紅跌綠（傳統/內地/美股中資）</option>
                   </select>
+                </div>
+                <div class="form-group full">
+                  <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+                    <input type="checkbox" id="chkAutoRefresh" />
+                    <span>啟動 App 時自動刷新最新港股報價與 2 年歷史日線</span>
+                  </label>
+                </div>
+                <div class="form-group full">
+                  <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+                    <input type="checkbox" id="chkAlertBreakEven" />
+                    <span>報價刷新時檢查「升穿平手價」提醒</span>
+                  </label>
+                </div>
+                <div class="form-group full">
+                  <label class="form-label">自訂目標價提醒（HK$，留空則不啟用）</label>
+                  <input type="number" id="cfgAlertTarget" class="input-field num" step="0.05" placeholder="例如 24.50" />
                 </div>
               </div>
 
@@ -552,6 +671,25 @@
       <div class="modal-footer">
         <button type="button" class="btn" data-close-modal="voiceModal">取消</button>
         <button type="button" class="btn btn-primary" id="btnApplyVoice">預填至記帳表單</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: STATEMENT TEXT OCR PARSER ==================== -->
+  <div class="modal-backdrop" id="ocrModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>📄 恒生單據文字識別</h3>
+        <button class="btn btn-sm" data-close-modal="ocrModal">✕</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <p class="card-subtitle">貼上恒生交易確認書或 SMS/電郵內容（Android 原生版更支援直接揀相片/影相以 ML Kit OCR 識別）。</p>
+        <textarea id="ocrInputText" class="input-field" rows="5" placeholder="例如：買入 02800 盈富基金 1,000股 @ HK$22.50 日期: 2026-01-15 總費用: HK$132.41"></textarea>
+        <div id="ocrParsedPreview" style="padding:10px 12px;background:var(--surface-2);border-radius:10px;font-size:13px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-close-modal="ocrModal">取消</button>
+        <button type="button" class="btn btn-primary" id="btnApplyOcr">預填至記帳表單</button>
       </div>
     </div>
   </div>

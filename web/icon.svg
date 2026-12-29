@@ -1,60 +1,54 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
     <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#071B33"/>
+      <stop offset="0%" stop-color="#06172B"/>
       <stop offset="55%" stop-color="#0E3460"/>
-      <stop offset="100%" stop-color="#144980"/>
+      <stop offset="100%" stop-color="#154D88"/>
     </linearGradient>
     <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FFE066"/>
-      <stop offset="50%" stop-color="#F5B700"/>
-      <stop offset="100%" stop-color="#D48C00"/>
+      <stop offset="0%" stop-color="#FFF0A0"/>
+      <stop offset="45%" stop-color="#F5B700"/>
+      <stop offset="100%" stop-color="#C98200"/>
     </linearGradient>
-    <linearGradient id="goldSoft" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#FFD95A" stop-opacity="0.35"/>
+    <linearGradient id="goldArea" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFD95A" stop-opacity="0.34"/>
       <stop offset="100%" stop-color="#F5B700" stop-opacity="0.02"/>
     </linearGradient>
   </defs>
 
-  <!-- Rounded Background -->
   <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#bgGrad)"/>
+  <rect x="16" y="16" width="480" height="480" rx="98" fill="none" stroke="url(#goldGrad)" stroke-opacity="0.45" stroke-width="6"/>
 
-  <!-- Subtle Grid Lines -->
+  <!-- Subtle background grid -->
   <g stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="2">
-    <line x1="64" y1="150" x2="448" y2="150"/>
-    <line x1="64" y1="240" x2="448" y2="240"/>
-    <line x1="64" y1="330" x2="448" y2="330"/>
+    <line x1="64" y1="160" x2="448" y2="160"/>
+    <line x1="64" y1="256" x2="448" y2="256"/>
+    <line x1="64" y1="352" x2="448" y2="352"/>
   </g>
 
-  <!-- Money Pouch Silhouette (subtle emblem at bottom-right/center) -->
-  <path d="M210 116 L242 84 C250 76 262 76 270 84 L302 116 C288 128 224 128 210 116 Z" fill="url(#goldGrad)" opacity="0.9"/>
-  <rect x="206" y="118" width="100" height="18" rx="9" fill="#FFE066"/>
-  <path d="M204 142 C142 178 112 248 112 318 C112 396 174 434 256 434 C338 434 400 396 400 318 C400 248 370 178 308 142 Z"
-        fill="#0A2540" stroke="url(#goldGrad)" stroke-width="14"/>
-
-  <!-- Golden Trend Area Fill inside pouch -->
-  <path d="M150 356 L195 314 L245 330 L300 264 L358 212 L358 372 L150 372 Z" fill="url(#goldSoft)"/>
+  <!-- Golden K-Line Trend Area (Bottom Half) -->
+  <path d="M72 400 L152 344 L232 362 L322 288 L434 210 L434 422 L72 422 Z" fill="url(#goldArea)"/>
 
   <!-- K-Line Candlesticks -->
   <g stroke="url(#goldGrad)" stroke-linecap="round">
-    <!-- Candle 1 -->
-    <line x1="176" y1="286" x2="176" y2="364" stroke-width="6"/>
-    <rect x="164" y="308" width="24" height="36" rx="5" fill="#F5B700" stroke="none"/>
-    <!-- Candle 2 -->
-    <line x1="226" y1="262" x2="226" y2="348" stroke-width="6"/>
-    <rect x="214" y="280" width="24" height="44" rx="5" fill="#FFE066" stroke="none"/>
-    <!-- Candle 3 -->
-    <line x1="276" y1="232" x2="276" y2="320" stroke-width="6"/>
-    <rect x="264" y="250" width="24" height="48" rx="5" fill="#F5B700" stroke="none"/>
-    <!-- Candle 4 (Breakout) -->
-    <line x1="328" y1="194" x2="328" y2="296" stroke-width="6"/>
-    <rect x="316" y="210" width="24" height="58" rx="5" fill="#FFE066" stroke="none"/>
+    <line x1="112" y1="330" x2="112" y2="404" stroke-width="7"/>
+    <rect x="98" y="350" width="28" height="36" rx="5" fill="#F5B700" stroke="none"/>
+
+    <line x1="186" y1="306" x2="186" y2="390" stroke-width="7"/>
+    <rect x="172" y="324" width="28" height="44" rx="5" fill="#FFE066" stroke="none"/>
+
+    <line x1="334" y1="264" x2="334" y2="366" stroke-width="7"/>
+    <rect x="320" y="286" width="28" height="52" rx="5" fill="#F5B700" stroke="none"/>
+
+    <line x1="408" y1="208" x2="408" y2="334" stroke-width="7"/>
+    <rect x="394" y="232" width="28" height="68" rx="5" fill="#FFE066" stroke="none"/>
   </g>
 
   <!-- Upward Trend Arrow -->
-  <path d="M156 350 L212 302 L262 314 L344 206" fill="none" stroke="#FFF2B2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M322 204 L348 200 L345 226" fill="none" stroke="#FFF2B2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M84 396 L170 332 L254 348 L422 204" fill="none" stroke="#FFF4B8" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M394 202 L426 198 L422 230" fill="none" stroke="#FFF4B8" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
 
-  <!-- Subtle Outer Gold Ring -->
-  <rect x="14" y="14" width="484" height="484" rx="100" fill="none" stroke="url(#goldGrad)" stroke-opacity="0.35" stroke-width="6"/>
+  <!-- Top-Center Golden Emblem Badge with 「股」 -->
+  <circle cx="256" cy="186" r="102" fill="#071B33" stroke="url(#goldGrad)" stroke-width="10"/>
+  <text x="256" y="226" text-anchor="middle" font-family="'PingFang HK','Microsoft JhengHei','Noto Sans CJK TC',sans-serif" font-weight="900" font-size="118" fill="url(#goldGrad)">股</text>
 </svg>

@@ -94,6 +94,35 @@ data class DividendReminder(
     val message: String
 )
 
+data class HistoryPointEnriched(
+    val date: String,
+    val close: Double,
+    val ma20: Double?,
+    val ma50: Double?
+)
+
+data class HistoryAnalysis(
+    val points: List<HistoryPointEnriched>,
+    val high: Double,
+    val highDate: String,
+    val low: Double,
+    val lowDate: String,
+    val avgPrice: Double,
+    val percentile: Int,
+    val zoneLabel: String,
+    val refPrice: Double
+)
+
+data class StatementParseResult(
+    val isDividend: Boolean,
+    val type: String,
+    val stockCode: String?,
+    val date: String,
+    val shares: Int?,
+    val price: Double?,
+    val fee: Double?
+)
+
 object FinancialEngine {
     const val APP_VERSION = "1.2"
 
@@ -586,6 +615,111 @@ object FinancialEngine {
         }
     }
 
+    fun analyzeHistoryRange(
+        allPoints: List<PricePoint>,
+        rangeMode: String = "1Y",
+        customStart: String = "",
+        customEnd: String = "",
+        currentPrice: Double = 0.0
+    ): HistoryAnalysis? {
+        val sorted = allPoints.sortedBy { it.date }
+        if (sorted.isEmpty()) return null
+
+        val enriched = sorted.mapIndexed { idx, pt ->
+            fun calcMa(n: Int): Double? {
+                if (idx + 1 < n) return null
+                var sum = 0.0
+                for (j in (idx - n + 1)..idx) sum += sorted[j].close
+                return round2(sum / n)
+            }
+            HistoryPointEnriched(pt.date, pt.close, calcMa(20), calcMa(50))
+        }
+
+        val lastDate = try {
+            LocalDate.parse(enriched.last().date)
+        } catch (_: Exception) {
+            LocalDate.now()
+        }
+        val endStr = if (rangeMode == "CUSTOM" && customEnd.isNotBlank()) customEnd else enriched.last().date
+        val startStr = if (rangeMode == "CUSTOM" && customStart.isNotBlank()) {
+            customStart
+        } else {
+            val startD = when (rangeMode) {
+                "6M" -> lastDate.minusMonths(6)
+                "2Y" -> lastDate.minusYears(2)
+                else -> lastDate.minusYears(1)
+            }
+            startD.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        }
+
+        val filtered = enriched.filter { it.date in startStr..endStr }
+        val used = if (filtered.isNotEmpty()) filtered else enriched
+
+        var highPt = used.first()
+        var lowPt = used.first()
+        var sum = 0.0
+        for (p in used) {
+            if (p.close > highPt.close) highPt = p
+            if (p.close < lowPt.close) lowPt = p
+            sum += p.close
+        }
+        val avg = round2(sum / used.size)
+        val ref = if (currentPrice > 0.0) currentPrice else used.last().close
+        val span = highPt.close - lowPt.close
+        val pct = if (span > 0.0) (((ref - lowPt.close) / span) * 100.0).toInt().coerceIn(0, 100) else 50
+        val zone = when {
+            pct <= 30 -> "偏近低位"
+            pct >= 70 -> "偏近高位"
+            else -> "中位區間"
+        }
+
+        return HistoryAnalysis(used, highPt.close, highPt.date, lowPt.close, lowPt.date, avg, pct, zone, ref)
+    }
+
+    fun parseHangSengStatementText(rawText: String): StatementParseResult {
+        val isDiv = Regex("股息|派息|Dividend", RegexOption.IGNORE_CASE).containsMatchIn(rawText)
+        val type = if (Regex("賣出|沽出|SELL", RegexOption.IGNORE_CASE).containsMatchIn(rawText)) "SELL" else "BUY"
+
+        var date = todayISO()
+        val m1 = Regex("(20\\d{2})[-/.](\\d{1,2})[-/.](\\d{1,2})").find(rawText)
+        val m2 = Regex("(\\d{1,2})[-/.](\\d{1,2})[-/.](20\\d{2})").find(rawText)
+        if (m1 != null) {
+            date = "${m1.groupValues[1]}-${m1.groupValues[2].padStart(2, '0')}-${m1.groupValues[3].padStart(2, '0')}"
+        } else if (m2 != null) {
+            date = "${m2.groupValues[3]}-${m2.groupValues[2].padStart(2, '0')}-${m2.groupValues[1].padStart(2, '0')}"
+        }
+
+        val code = (Regex("(?:代號|編號|Stock|Code|HK)[:：\\s]*0?(\\d{4,5})", RegexOption.IGNORE_CASE).find(rawText)
+            ?: Regex("\\b(0\\d{4}|[1-9]\\d{3})\\b").find(rawText))
+            ?.groupValues?.get(1)?.let { normalizeStockCode(it) }
+
+        val shares = (Regex("(?:股數|數量|Quantity|Shares)[:：\\s]*([\\d,]+)", RegexOption.IGNORE_CASE).find(rawText)
+            ?: Regex("([\\d,]{3,7})\\s*(?:股|Shares)", RegexOption.IGNORE_CASE).find(rawText))
+            ?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
+
+        val price = Regex("(?:成交價|單價|Price|@)[:：\\s]*(?:HK\\$|HKD|\\$)?\\s*(\\d+(?:\\.\\d{1,4})?)", RegexOption.IGNORE_CASE)
+            .find(rawText)?.groupValues?.get(1)?.toDoubleOrNull()
+
+        val fee = Regex("(?:總費用|手續費|佣金及雜費|Total\\s*Charges|Commission)[:：\\s]*(?:HK\\$|HKD|\\$)?\\s*(\\d+(?:\\.\\d{1,2})?)", RegexOption.IGNORE_CASE)
+            .find(rawText)?.groupValues?.get(1)?.toDoubleOrNull()
+
+        return StatementParseResult(isDiv, type, code, date, shares, price, fee)
+    }
+
+    private fun generateSampleHistory(): List<PricePoint> {
+        val pts = mutableListOf<PricePoint>()
+        val today = LocalDate.now()
+        var p = 20.80
+        for (i in 260 downTo 0) {
+            val d = today.minusDays(i.toLong())
+            if (d.dayOfWeek.value >= 6) continue
+            val wave = kotlin.math.sin(i / 22.0) * 0.16 + kotlin.math.cos(i / 47.0) * 0.08 + 0.012
+            p = round2((p + wave).coerceIn(18.4, 25.6))
+            pts.add(PricePoint(d.format(DateTimeFormatter.ISO_LOCAL_DATE), p))
+        }
+        return pts
+    }
+
     fun createSampleData(): StockLedgerData = StockLedgerData(
         schemaVersion = 1,
         appVersion = APP_VERSION,
@@ -598,6 +732,19 @@ object FinancialEngine {
             defaultStockCode = "02800"
         ),
         marketPrices = mapOf("02800" to 23.60),
+        liveQuotes = mapOf(
+            "02800" to LiveQuoteInfo(23.60, 23.35, 0.25, 1.07, "範例預設（按刷新抓取即時報價）", "範例")
+        ),
+        priceHistoryCache = mapOf(
+            "02800" to PriceHistoryCache("範例參考（按刷新載入真實 2 年日線）", generateSampleHistory())
+        ),
+        pnlHistory = listOf(
+            PnlHistoryPoint("2026-08-01", "02800", -320.0, 21.90),
+            PnlHistoryPoint("2026-09-15", "02800", 480.0, 22.45),
+            PnlHistoryPoint("2026-10-20", "02800", 1120.0, 22.90),
+            PnlHistoryPoint("2026-11-30", "02800", 2150.0, 23.25),
+            PnlHistoryPoint("2026-12-28", "02800", 2749.0, 23.60)
+        ),
         transactions = listOf(
             TradeRecord(
                 id = "sample_tx_1",

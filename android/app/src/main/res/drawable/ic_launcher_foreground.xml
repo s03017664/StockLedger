@@ -5,49 +5,53 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Money pouch top tie -->
-    <path
-        android:fillColor="#F5B700"
-        android:pathData="M44,27 L50,21 C52,19 56,19 58,21 L64,27 C61,30 47,30 44,27 Z" />
-    <path
-        android:fillColor="#FFE066"
-        android:pathData="M43,28 L65,28 C66.5,28 67.5,29 67.5,30.2 C67.5,31.5 66.5,32.5 65,32.5 L43,32.5 C41.5,32.5 40.5,31.5 40.5,30.2 C40.5,29 41.5,28 43,28 Z" />
+    <!-- Golden K-Line Candlesticks (bottom) -->
+    <path android:strokeColor="#F5B700" android:strokeWidth="1.8" android:strokeLineCap="round" android:pathData="M29,67 L29,82" />
+    <path android:fillColor="#F5B700" android:pathData="M26.5,71 h5 v8 h-5 z" />
 
-    <!-- Money pouch body outline -->
+    <path android:strokeColor="#FFE066" android:strokeWidth="1.8" android:strokeLineCap="round" android:pathData="M43,63 L43,79" />
+    <path android:fillColor="#FFE066" android:pathData="M40.5,66 h5 v10 h-5 z" />
+
+    <path android:strokeColor="#F5B700" android:strokeWidth="1.8" android:strokeLineCap="round" android:pathData="M65,58 L65,76" />
+    <path android:fillColor="#F5B700" android:pathData="M62.5,61 h5 v11 h-5 z" />
+
+    <path android:strokeColor="#FFE066" android:strokeWidth="1.8" android:strokeLineCap="round" android:pathData="M79,48 L79,71" />
+    <path android:fillColor="#FFE066" android:pathData="M76.5,52 h5 v14 h-5 z" />
+
+    <!-- Upward Golden Trend Arrow -->
+    <path
+        android:strokeColor="#FFF4B8"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M24,80 L41,67 L55,70 L81,46" />
+    <path
+        android:strokeColor="#FFF4B8"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M75,46 L82,45 L81,52" />
+
+    <!-- Top-Center Golden Seal Circle -->
     <path
         android:fillColor="#071B33"
         android:strokeColor="#F5B700"
-        android:strokeWidth="3.2"
-        android:pathData="M43,34 C30,41 24,54 24,67 C24,81 36,88 54,88 C72,88 84,81 84,67 C84,54 78,41 65,34 Z" />
+        android:strokeWidth="2.4"
+        android:pathData="M54,23 A18,18 0 1,1 53.99,23 Z" />
 
-    <!-- K-Line Candlesticks -->
-    <!-- Candle 1 -->
-    <path android:strokeColor="#F5B700" android:strokeWidth="1.6" android:strokeLineCap="round" android:pathData="M37,62 L37,77" />
-    <path android:fillColor="#F5B700" android:pathData="M34.5,66 h5 v8 h-5 z" />
-
-    <!-- Candle 2 -->
-    <path android:strokeColor="#FFE066" android:strokeWidth="1.6" android:strokeLineCap="round" android:pathData="M48,57 L48,74" />
-    <path android:fillColor="#FFE066" android:pathData="M45.5,60 h5 v10 h-5 z" />
-
-    <!-- Candle 3 -->
-    <path android:strokeColor="#F5B700" android:strokeWidth="1.6" android:strokeLineCap="round" android:pathData="M59,51 L59,69" />
-    <path android:fillColor="#F5B700" android:pathData="M56.5,54 h5 v11 h-5 z" />
-
-    <!-- Candle 4 -->
-    <path android:strokeColor="#FFE066" android:strokeWidth="1.6" android:strokeLineCap="round" android:pathData="M70,43 L70,63" />
-    <path android:fillColor="#FFE066" android:pathData="M67.5,46 h5 v13 h-5 z" />
-
-    <!-- Trend Line + Arrow -->
+    <!-- Stylized 「股」 Character Strokes inside Seal -->
+    <!-- Left radical 月 -->
     <path
-        android:strokeColor="#FFF2B2"
-        android:strokeWidth="2.2"
+        android:strokeColor="#FFE066"
+        android:strokeWidth="2.1"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M33,74 L46,63 L57,66 L73,44" />
+        android:pathData="M43,32 L43,49 M43,32 L49,32 L49,49 M43,38 L49,38 M43,43 L49,43" />
+    <!-- Right radical 殳 -->
     <path
-        android:strokeColor="#FFF2B2"
-        android:strokeWidth="2.2"
+        android:strokeColor="#F5B700"
+        android:strokeWidth="2.1"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M68,44 L74,43 L73.5,49" />
+        android:pathData="M55,32 L55,38 M55,32 L62,32 L62,37 L65,37 M54,41 L64,41 L55,49 M55,42 L65,49" />
 </vector>

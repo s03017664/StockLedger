@@ -1,4 +1,4 @@
-const CACHE_NAME = 'stockledger-v1.2-cache-1';
+const CACHE_NAME = 'stockledger-v1.2-cache-2';
 const ASSETS = [
   './',
   './index.html',

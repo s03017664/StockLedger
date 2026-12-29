@@ -1,9 +1,12 @@
 package com.personal.stockledger
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognizerIntent
+import com.personal.stockledger.ocr.StatementOcrHelper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -81,12 +84,52 @@ fun StockLedgerApp(vm: LedgerViewModel, isDualPane: Boolean) {
     var showAddStockDialog by remember { mutableStateOf(false) }
     var stockMenuExpanded by remember { mutableStateOf(false) }
 
+    LaunchedEffect(Unit) {
+        if (vm.data.settings.autoRefreshOnLaunch) {
+            vm.refreshLiveQuote(silent = true)
+        }
+    }
+
     LaunchedEffect(vm.statusMessage) {
         vm.statusMessage?.let {
             snackbarHostState.showSnackbar(it)
             vm.clearStatusMessage()
         }
     }
+
+    // Photo OCR Picker (ML Kit Chinese+Latin)
+    val ocrPhotoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let {
+            StatementOcrHelper.recognizeFromUri(
+                context = context,
+                uri = it,
+                onResult = { parsed, _ ->
+                    val code = parsed.stockCode ?: vm.selectedStockCode
+                    val info = FinancialEngine.getStockInfo(code, vm.data.settings.customStocks)
+                    val shares = parsed.shares ?: info.lotSize
+                    val lots = FinancialEngine.round2(shares.toDouble() / info.lotSize).coerceAtLeast(0.1)
+                    editingTrade = TradeRecord(
+                        id = "",
+                        type = parsed.type,
+                        stockCode = code,
+                        date = parsed.date,
+                        lots = lots,
+                        lotSize = info.lotSize,
+                        shares = shares,
+                        price = parsed.price ?: summary.livePrice,
+                        feeOverride = parsed.fee,
+                        note = "單據相片 OCR 識別"
+                    )
+                    showTradeDialog = true
+                },
+                onError = { err ->
+                    vm.statusMessage = "OCR 識別失敗：$err"
+                }
+            )
+        }
+    }
+
+    val notifPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
 
     // Cantonese Voice Recognition Launcher
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -194,6 +237,9 @@ fun StockLedgerApp(vm: LedgerViewModel, isDualPane: Boolean) {
                     }
                 },
                 actions = {
+                    IconButton(onClick = { ocrPhotoLauncher.launch("image/*") }) {
+                        Icon(Icons.Default.DocumentScanner, contentDescription = "單據相片 OCR 識別")
+                    }
                     IconButton(onClick = { launchCantoneseVoice() }) {
                         Icon(Icons.Default.Mic, contentDescription = "廣東話語音記帳")
                     }
@@ -266,6 +312,11 @@ fun StockLedgerApp(vm: LedgerViewModel, isDualPane: Boolean) {
                     )
                     3 -> SettingsScreen(
                         vm = vm,
+                        onRequestNotifPermission = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        },
                         onExportJson = { exportJsonLauncher.launch("StockLedger-backup-${FinancialEngine.todayISO().replace("-", "")}.json") },
                         onExportCsv = { exportCsvLauncher.launch("StockLedger-report-${FinancialEngine.todayISO().replace("-", "")}.csv") },
                         onImportJson = { mode ->
@@ -346,6 +397,10 @@ private fun DashboardScreen(
                 }
                 HeroOverviewCard(
                     summary = summary,
+                    liveQuote = vm.currentLiveQuote(),
+                    isRefreshing = vm.isRefreshingQuote,
+                    onRefreshQuote = { vm.refreshLiveQuote(false) },
+                    onResetToLiveQuote = { vm.resetToLiveQuote() },
                     onStepPrice = { vm.stepLivePrice(it) },
                     onPriceChange = { vm.updateLivePrice(it) }
                 )
@@ -358,11 +413,26 @@ private fun DashboardScreen(
                     extraMonths = vm.extraHoldMonths,
                     onExtraMonthsChange = { vm.extraHoldMonths = it }
                 )
+                DailyPnlChartCard(stockCode = summary.stockCode, pnlHistory = vm.data.pnlHistory)
             }
             Column(
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                HistoryTrendCard(
+                    summary = summary,
+                    historyCache = vm.currentHistoryCache(),
+                    rangeMode = vm.histRange,
+                    showMA20 = vm.showMA20,
+                    showMA50 = vm.showMA50,
+                    customStart = vm.histCustomStart,
+                    customEnd = vm.histCustomEnd,
+                    onRangeChange = { vm.histRange = it },
+                    onToggleMA20 = { vm.showMA20 = it },
+                    onToggleMA50 = { vm.showMA50 = it },
+                    onCustomStartChange = { vm.histCustomStart = it },
+                    onCustomEndChange = { vm.histCustomEnd = it }
+                )
                 CostBreakdownCard(summary = summary)
                 TargetLadderCard(summary = summary)
             }
@@ -380,6 +450,10 @@ private fun DashboardScreen(
             }
             HeroOverviewCard(
                 summary = summary,
+                liveQuote = vm.currentLiveQuote(),
+                isRefreshing = vm.isRefreshingQuote,
+                onRefreshQuote = { vm.refreshLiveQuote(false) },
+                onResetToLiveQuote = { vm.resetToLiveQuote() },
                 onStepPrice = { vm.stepLivePrice(it) },
                 onPriceChange = { vm.updateLivePrice(it) }
             )
@@ -387,12 +461,27 @@ private fun DashboardScreen(
                 Button(onClick = onAddTrade, modifier = Modifier.weight(1f)) { Text("+ 新增交易") }
                 OutlinedButton(onClick = onAddDiv, modifier = Modifier.weight(1f)) { Text("+ 記錄派息") }
             }
+            HistoryTrendCard(
+                summary = summary,
+                historyCache = vm.currentHistoryCache(),
+                rangeMode = vm.histRange,
+                showMA20 = vm.showMA20,
+                showMA50 = vm.showMA50,
+                customStart = vm.histCustomStart,
+                customEnd = vm.histCustomEnd,
+                onRangeChange = { vm.histRange = it },
+                onToggleMA20 = { vm.showMA20 = it },
+                onToggleMA50 = { vm.showMA50 = it },
+                onCustomStartChange = { vm.histCustomStart = it },
+                onCustomEndChange = { vm.histCustomEnd = it }
+            )
             CostBreakdownCard(summary = summary)
             BreakEvenSliderCard(
                 summary = summary,
                 extraMonths = vm.extraHoldMonths,
                 onExtraMonthsChange = { vm.extraHoldMonths = it }
             )
+            DailyPnlChartCard(stockCode = summary.stockCode, pnlHistory = vm.data.pnlHistory)
             TargetLadderCard(summary = summary)
         }
     }
@@ -537,15 +626,74 @@ private fun HistoryScreen(
 @Composable
 private fun SettingsScreen(
     vm: LedgerViewModel,
+    onRequestNotifPermission: () -> Unit,
     onExportJson: () -> Unit,
     onExportCsv: () -> Unit,
     onImportJson: (String) -> Unit
 ) {
     val s = vm.data.settings
+    var targetPriceInput by remember(s.alertTargetPrice) { mutableStateOf(s.alertTargetPrice?.toString() ?: "") }
+
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("即時報價與到價背景通知（WorkManager）", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("啟動 App 時自動刷新即時股價", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = s.autoRefreshOnLaunch,
+                        onCheckedChange = { checked -> vm.updateSettings { it.copy(autoRefreshOnLaunch = checked) } }
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("升穿動態平手價背景通知提醒", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = s.alertBreakEven,
+                        onCheckedChange = { checked ->
+                            if (checked) onRequestNotifPermission()
+                            vm.updateSettings { it.copy(alertBreakEven = checked) }
+                        }
+                    )
+                }
+                OutlinedTextField(
+                    value = targetPriceInput,
+                    onValueChange = { targetPriceInput = it },
+                    label = { Text("自訂目標價提醒（HK$，留空則停用）") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            onRequestNotifPermission()
+                            val tp = targetPriceInput.toDoubleOrNull()?.takeIf { it > 0.0 }
+                            vm.updateSettings { it.copy(alertTargetPrice = tp) }
+                            vm.statusMessage = if (tp != null) "已啟用背景目標價提醒：HK$$tp" else "已更新背景提醒設定"
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("套用背景提醒") }
+                    OutlinedButton(
+                        onClick = {
+                            onRequestNotifPermission()
+                            vm.sendTestAlertNotification()
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("測試通知") }
+                }
+            }
+        }
         Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("券商收費預設（恒生銀行港股標準）", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)

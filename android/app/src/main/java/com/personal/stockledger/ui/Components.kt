@@ -23,9 +23,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.Refresh
 import com.personal.stockledger.engine.FinancialEngine
 import com.personal.stockledger.engine.StockSummary
 import com.personal.stockledger.model.DividendRecord
+import com.personal.stockledger.model.LiveQuoteInfo
 import com.personal.stockledger.model.TradeRecord
 import com.personal.stockledger.ui.theme.GoldAccent
 import com.personal.stockledger.ui.theme.GoldBright
@@ -57,6 +59,10 @@ val TabularStyle = TextStyle(fontFeatureSettings = "tnum")
 @Composable
 fun HeroOverviewCard(
     summary: StockSummary,
+    liveQuote: LiveQuoteInfo?,
+    isRefreshing: Boolean,
+    onRefreshQuote: () -> Unit,
+    onResetToLiveQuote: () -> Unit,
     onStepPrice: (Double) -> Unit,
     onPriceChange: (Double) -> Unit
 ) {
@@ -74,13 +80,30 @@ fun HeroOverviewCard(
             .background(heroGradient)
             .padding(18.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(
-                text = "扣晒手續費後・即時套現淨額（${summary.stockCode} ${summary.stockInfo.name}）",
-                color = Color(0xB8EBF4FF),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "即時套現淨額（${summary.stockCode} ${summary.stockInfo.name}）",
+                    color = Color(0xCCEBF4FF),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = onRefreshQuote,
+                    enabled = !isRefreshing,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = OceanDark)
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (isRefreshing) "刷新中..." else "刷新即時股價", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
 
             Text(
                 text = fmtHKD(summary.liveNetCashOut),
@@ -120,6 +143,16 @@ fun HeroOverviewCard(
                 style = TabularStyle
             )
 
+            if (liveQuote != null && liveQuote.price > 0.0) {
+                val sign = if (liveQuote.change > 0) "+" else ""
+                Text(
+                    text = "今日升跌：$sign${String.format(Locale.US, "%.2f", liveQuote.change)} (${fmtPct(liveQuote.changePct)}) · 更新：${liveQuote.updatedAt} (${liveQuote.source})",
+                    color = Color(0xB8EBF4FF),
+                    fontSize = 11.sp,
+                    style = TabularStyle
+                )
+            }
+
             // Live Price Control Box
             Column(
                 modifier = Modifier
@@ -130,7 +163,18 @@ fun HeroOverviewCard(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("即時市價試算（HK$ / 股）", color = Color(0xCCEBF4FF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("即時市價 / 模擬試算 (HK$)", color = Color(0xCCEBF4FF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    if (liveQuote != null && liveQuote.price > 0.0 && abs(summary.livePrice - liveQuote.price) > 0.004) {
+                        TextButton(onClick = onResetToLiveQuote, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                            Text("重設回真實市價", color = GoldBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)

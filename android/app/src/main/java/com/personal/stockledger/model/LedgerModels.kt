@@ -34,7 +34,40 @@ data class AppSettings(
     val themeMode: String = "SYSTEM", // SYSTEM | LIGHT | DARK
     val colorScheme: String = "GREEN_UP_RED_DOWN", // GREEN_UP_RED_DOWN | RED_UP_GREEN_DOWN
     val defaultStockCode: String = "02800",
+    val autoRefreshOnLaunch: Boolean = true,
+    val alertBreakEven: Boolean = false,
+    val alertTargetPrice: Double? = null,
     val customStocks: List<StockInfo> = emptyList()
+)
+
+@Serializable
+data class LiveQuoteInfo(
+    val price: Double = 0.0,
+    val prevClose: Double = 0.0,
+    val change: Double = 0.0,
+    val changePct: Double = 0.0,
+    val updatedAt: String = "",
+    val source: String = ""
+)
+
+@Serializable
+data class PricePoint(
+    val date: String,
+    val close: Double
+)
+
+@Serializable
+data class PriceHistoryCache(
+    val updatedAt: String = "",
+    val points: List<PricePoint> = emptyList()
+)
+
+@Serializable
+data class PnlHistoryPoint(
+    val date: String,
+    val stockCode: String,
+    val netPnL: Double,
+    val livePrice: Double
 )
 
 @Serializable
@@ -75,6 +108,9 @@ data class StockLedgerData(
     val exportedAt: String = "",
     val settings: AppSettings = AppSettings(),
     val marketPrices: Map<String, Double> = mapOf("02800" to 23.60),
+    val liveQuotes: Map<String, LiveQuoteInfo> = emptyMap(),
+    val priceHistoryCache: Map<String, PriceHistoryCache> = emptyMap(),
+    val pnlHistory: List<PnlHistoryPoint> = emptyList(),
     val transactions: List<TradeRecord> = emptyList(),
     val dividends: List<DividendRecord> = emptyList()
 )

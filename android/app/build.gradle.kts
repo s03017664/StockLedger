@@ -13,7 +13,7 @@ android {
         applicationId = "com.personal.stockledger"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
+        versionCode = 13
         versionName = "1.2"
 
         vectorDrawables {
@@ -88,6 +88,15 @@ dependencies {
 
     // Shared JSON schema with Web PWA
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+
+    // Live HK stock quote fetching (Yahoo Finance + Tencent fallback)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // Background price alert notifications
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
+
+    // Hang Seng trade confirmation / dividend notice OCR (Chinese + Latin)
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

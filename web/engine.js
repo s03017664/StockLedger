@@ -1,5 +1,5 @@
 /**
- * 股帳通 v1.2 (StockLedger) — 核心金融計算引擎
+ * 股帳通 v1.2 (StockLedger) — 核心金融計算引擎 + 免費即時港股報價 + 歷史均價分析 + 單據解析
  * 嚴格對齊 Android Kotlin 版本計算邏輯與 JSON 資料結構
  */
 
@@ -77,12 +77,16 @@ function normalizeStockCode(raw) {
   return digits.padStart(5, '0').slice(-5);
 }
 
+function toYahooSymbol(stockCode) {
+  const num = parseInt(normalizeStockCode(stockCode), 10);
+  return `${String(num).padStart(4, '0')}.HK`;
+}
+
 function getStockInfo(code, customStocks = []) {
   const norm = normalizeStockCode(code);
   const custom = (customStocks || []).find((s) => normalizeStockCode(s.code) === norm);
   if (custom) return { ...custom, code: norm };
   if (STOCK_DICTIONARY[norm]) return STOCK_DICTIONARY[norm];
-  // 常見港股 ETF 區段（28xx / 30xx / 31xx / 34xx）預設免印花稅
   const num = parseInt(norm, 10);
   const guessEtf = (num >= 2800 && num <= 2849) || (num >= 3000 && num <= 3199) || (num >= 3400 && num <= 3499);
   return { code: norm, name: `港股 ${norm}`, lotSize: 500, isEtf: guessEtf };
@@ -104,28 +108,18 @@ function clamp(v, min, max) {
   return Math.min(Math.max(v, min), max);
 }
 
-/**
- * 計算單筆交易費用明細（買入或賣出）
- */
 function calculateTradeFees({ type, grossAmount, lots, isEtf, sameDaySellExemptDeposit = false, feeConfig }) {
   const gross = Math.max(0, Number(grossAmount) || 0);
   if (gross <= 0) {
     return {
-      commission: 0,
-      depositFee: 0,
-      sfcLevy: 0,
-      hkexFee: 0,
-      afrcLevy: 0,
-      stampDuty: 0,
-      statutoryTotal: 0,
-      totalFee: 0
+      commission: 0, depositFee: 0, sfcLevy: 0, hkexFee: 0, afrcLevy: 0,
+      stampDuty: 0, statutoryTotal: 0, totalFee: 0
     };
   }
   const commission = round2(Math.max(gross * feeConfig.commissionRate, feeConfig.commissionMin));
   let depositFee = 0;
   if (type === 'BUY' && !sameDaySellExemptDeposit && lots > 0) {
-    const rawDep = lots * feeConfig.depositFeePerLot;
-    depositFee = round2(clamp(rawDep, feeConfig.depositFeeMin, feeConfig.depositFeeMax));
+    depositFee = round2(clamp(lots * feeConfig.depositFeePerLot, feeConfig.depositFeeMin, feeConfig.depositFeeMax));
   }
   const sfcLevy = round2(gross * feeConfig.sfcLevyRate);
   const hkexFee = round2(gross * feeConfig.hkexFeeRate);
@@ -134,21 +128,9 @@ function calculateTradeFees({ type, grossAmount, lots, isEtf, sameDaySellExemptD
   const statutoryTotal = round2(sfcLevy + hkexFee + afrcLevy + stampDuty);
   const totalFee = round2(commission + depositFee + statutoryTotal);
 
-  return {
-    commission,
-    depositFee,
-    sfcLevy,
-    hkexFee,
-    afrcLevy,
-    stampDuty,
-    statutoryTotal,
-    totalFee
-  };
+  return { commission, depositFee, sfcLevy, hkexFee, afrcLevy, stampDuty, statutoryTotal, totalFee };
 }
 
-/**
- * 計算代收股息手續費
- */
 function calculateDividendFee(grossAmount, feeConfig) {
   const gross = Math.max(0, Number(grossAmount) || 0);
   if (gross <= 0) return 0;
@@ -170,17 +152,14 @@ function ymIndex(y, m) {
 
 function todayISO() {
   const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/**
- * 計算歷經應計存倉費月數：
- * 逐月檢查由首次買入月至結算日（預設今日），
- * 若該月內曾持有股數 > 0 或有交易，則計 1 個月存倉費；否則不計費。
- */
+function nowTimeStr() {
+  const d = new Date();
+  return `${todayISO()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 function calculateCustodyMonths(sortedTxs, asOfDateStr) {
   if (!sortedTxs || sortedTxs.length === 0) return 0;
   const firstYM = parseYM(sortedTxs[0].date);
@@ -198,36 +177,21 @@ function calculateCustodyMonths(sortedTxs, asOfDateStr) {
     let hadActivityOrHolding = runningShares > 0;
     while (txPtr < sortedTxs.length) {
       const tym = parseYM(sortedTxs[txPtr].date);
-      if (!tym) {
-        txPtr++;
-        continue;
-      }
+      if (!tym) { txPtr++; continue; }
       const tidx = ymIndex(tym.y, tym.m);
       if (tidx > idx) break;
-      if (tidx === idx) {
-        hadActivityOrHolding = true;
-      }
+      if (tidx === idx) hadActivityOrHolding = true;
       const tx = sortedTxs[txPtr];
-      if (tx.type === 'BUY') {
-        runningShares += Number(tx.shares) || 0;
-      } else if (tx.type === 'SELL') {
-        runningShares = Math.max(0, runningShares - (Number(tx.shares) || 0));
-      }
-      if (runningShares > 0 && tidx === idx) {
-        hadActivityOrHolding = true;
-      }
+      if (tx.type === 'BUY') runningShares += Number(tx.shares) || 0;
+      else if (tx.type === 'SELL') runningShares = Math.max(0, runningShares - (Number(tx.shares) || 0));
+      if (runningShares > 0 && tidx === idx) hadActivityOrHolding = true;
       txPtr++;
     }
-    if (hadActivityOrHolding) {
-      chargeableMonths++;
-    }
+    if (hadActivityOrHolding) chargeableMonths++;
   }
   return chargeableMonths;
 }
 
-/**
- * 反推計算達到目標淨套現額 R 所需的最低每股賣出價（精準處理最低 $100 佣金分段與印花稅進位）
- */
 function solveSellPriceForNetProceeds({ shares, requiredNetProceeds, isEtf, feeConfig }) {
   const S = Number(shares) || 0;
   const R = Number(requiredNetProceeds) || 0;
@@ -238,51 +202,30 @@ function solveSellPriceForNetProceeds({ shares, requiredNetProceeds, isEtf, feeC
   const otherRate = feeConfig.sfcLevyRate + feeConfig.hkexFeeRate + feeConfig.afrcLevyRate;
   const stampRate = isEtf ? 0 : feeConfig.stampDutyRate;
 
-  // 解析法求初始估計
-  let estG;
   const gMinComm = (R + commMin) / (1 - otherRate - stampRate);
-  if (gMinComm * commRate <= commMin + 1e-6) {
-    estG = gMinComm;
-  } else {
-    estG = R / (1 - commRate - otherRate - stampRate);
-  }
+  const estG = gMinComm * commRate <= commMin + 1e-6
+    ? gMinComm
+    : R / (1 - commRate - otherRate - stampRate);
 
-  // 二分法在 [low, high] 精準鎖定令 (S*P - sellFee(S*P)) >= R 的最低價
   let low = Math.max(0, (estG - 100) / S);
   let high = (estG + 200) / S;
 
   const netAt = (price) => {
     const g = S * price;
-    const f = calculateTradeFees({
-      type: 'SELL',
-      grossAmount: g,
-      lots: 0,
-      isEtf,
-      feeConfig
-    }).totalFee;
+    const f = calculateTradeFees({ type: 'SELL', grossAmount: g, lots: 0, isEtf, feeConfig }).totalFee;
     return g - f;
   };
 
-  while (netAt(high) < R) {
-    high *= 1.5;
-    if (high > 1e9) break;
-  }
+  while (netAt(high) < R && high < 1e9) high *= 1.5;
 
   for (let i = 0; i < 60; i++) {
     const mid = (low + high) / 2;
-    if (netAt(mid) >= R) {
-      high = mid;
-    } else {
-      low = mid;
-    }
+    if (netAt(mid) >= R) high = mid;
+    else low = mid;
   }
-  // 向上取至小數點後 4 位（港股報價精準顯示至 3-4 位）
   return Math.ceil(high * 10000) / 10000;
 }
 
-/**
- * 計算指定股票完整帳本摘要、成本拆解、打和價與即時市價試算
- */
 function computeStockSummary({
   stockCode,
   transactions,
@@ -312,14 +255,7 @@ function computeStockSummary({
   let currentShares = 0;
   let openBuyGross = 0;
   let openBuyFees = 0;
-  let openBuyFeeBreakdown = {
-    commission: 0,
-    depositFee: 0,
-    sfcLevy: 0,
-    hkexFee: 0,
-    afrcLevy: 0,
-    stampDuty: 0
-  };
+  let openBuyFeeBreakdown = { commission: 0, depositFee: 0, sfcLevy: 0, hkexFee: 0, afrcLevy: 0, stampDuty: 0 };
 
   let totalBuyGross = 0;
   let totalBuyFees = 0;
@@ -362,7 +298,6 @@ function computeStockSummary({
       openBuyFeeBreakdown.hkexFee += calcFees.hkexFee;
       openBuyFeeBreakdown.afrcLevy += calcFees.afrcLevy;
       openBuyFeeBreakdown.stampDuty += calcFees.stampDuty;
-
       totalBuyGross += gross;
       totalBuyFees += totalFee;
     } else if (tx.type === 'SELL') {
@@ -388,18 +323,12 @@ function computeStockSummary({
     }
 
     return {
-      ...tx,
-      shares,
-      lots,
-      gross,
-      fees: calcFees,
-      totalFee,
+      ...tx, shares, lots, gross, fees: calcFees, totalFee,
       netCashFlow: tx.type === 'BUY' ? -(gross + totalFee) : (gross - totalFee),
       txRealizedPnL
     };
   });
 
-  // 存倉費計算
   const accruedCustodyMonths = calculateCustodyMonths(stockTxs, asOfDate || todayISO());
   const accruedCustodyFee = round2(accruedCustodyMonths * feeConfig.monthlyCustodyFee);
   const simExtraMonths = currentShares > 0 ? Math.max(0, Number(extraHoldMonths) || 0) : 0;
@@ -407,10 +336,7 @@ function computeStockSummary({
   const totalCustodyMonths = accruedCustodyMonths + simExtraMonths;
   const totalCustodyFee = round2(accruedCustodyFee + simulatedExtraCustodyFee);
 
-  // 派息計算
-  let totalGrossDividends = 0;
-  let totalDividendFees = 0;
-  let totalNetDividends = 0;
+  let totalGrossDividends = 0, totalDividendFees = 0, totalNetDividends = 0;
   stockDivs.forEach((d) => {
     totalGrossDividends += Number(d.grossAmount) || 0;
     totalDividendFees += Number(d.fee) || 0;
@@ -420,82 +346,43 @@ function computeStockSummary({
   totalDividendFees = round2(totalDividendFees);
   totalNetDividends = round2(totalNetDividends);
 
-  // 持倉平均買入價（未含費）
   const avgBuyPrice = currentShares > 0 ? openBuyGross / currentShares : 0;
-  // 淨投入成本（需靠賣出淨套現收回的金額）
   const netCostToRecover = round2(openBuyGross + openBuyFees + totalCustodyFee - totalNetDividends);
   const baseCostToRecover = round2(openBuyGross + openBuyFees + accruedCustodyFee - totalNetDividends);
 
-  // 動態打和價（含模擬額外持有月數）
   const breakEvenPrice = currentShares > 0
-    ? solveSellPriceForNetProceeds({
-        shares: currentShares,
-        requiredNetProceeds: netCostToRecover,
-        isEtf: stockInfo.isEtf,
-        feeConfig
-      })
+    ? solveSellPriceForNetProceeds({ shares: currentShares, requiredNetProceeds: netCostToRecover, isEtf: stockInfo.isEtf, feeConfig })
     : 0;
-
   const baseBreakEvenPrice = currentShares > 0
-    ? solveSellPriceForNetProceeds({
-        shares: currentShares,
-        requiredNetProceeds: baseCostToRecover,
-        isEtf: stockInfo.isEtf,
-        feeConfig
-      })
+    ? solveSellPriceForNetProceeds({ shares: currentShares, requiredNetProceeds: baseCostToRecover, isEtf: stockInfo.isEtf, feeConfig })
     : 0;
 
-  // 在打和價賣出時的預計賣出費用
   const breakEvenSellGross = round2(currentShares * breakEvenPrice);
   const breakEvenSellFees = currentShares > 0
-    ? calculateTradeFees({
-        type: 'SELL',
-        grossAmount: breakEvenSellGross,
-        lots: currentShares / stockInfo.lotSize,
-        isEtf: stockInfo.isEtf,
-        feeConfig
-      })
+    ? calculateTradeFees({ type: 'SELL', grossAmount: breakEvenSellGross, lots: currentShares / stockInfo.lotSize, isEtf: stockInfo.isEtf, feeConfig })
     : calculateTradeFees({ type: 'SELL', grossAmount: 0, lots: 0, isEtf: stockInfo.isEtf, feeConfig });
 
-  // 即時市價試算
   const livePrice = Number(marketPrice) || (avgBuyPrice > 0 ? round2(avgBuyPrice) : 0);
   const marketValue = round2(currentShares * livePrice);
   const estLiveSellFees = currentShares > 0 && livePrice > 0
-    ? calculateTradeFees({
-        type: 'SELL',
-        grossAmount: marketValue,
-        lots: currentShares / stockInfo.lotSize,
-        isEtf: stockInfo.isEtf,
-        feeConfig
-      })
+    ? calculateTradeFees({ type: 'SELL', grossAmount: marketValue, lots: currentShares / stockInfo.lotSize, isEtf: stockInfo.isEtf, feeConfig })
     : calculateTradeFees({ type: 'SELL', grossAmount: 0, lots: 0, isEtf: stockInfo.isEtf, feeConfig });
 
   const liveNetCashOut = currentShares > 0 ? round2(marketValue - estLiveSellFees.totalFee) : 0;
-  // 現時帳面淨盈虧（持倉即時套現淨額 - 持倉成本 - 累計存倉費 + 累計實收股息）
-  const unrealizedNetPnL = currentShares > 0
-    ? round2(liveNetCashOut - baseCostToRecover)
-    : 0;
-  const unrealizedNetPnLPct = (openBuyGross + openBuyFees) > 0
-    ? (unrealizedNetPnL / (openBuyGross + openBuyFees)) * 100
-    : 0;
+  const unrealizedNetPnL = currentShares > 0 ? round2(liveNetCashOut - baseCostToRecover) : 0;
+  const unrealizedNetPnLPct = (openBuyGross + openBuyFees) > 0 ? (unrealizedNetPnL / (openBuyGross + openBuyFees)) * 100 : 0;
 
-  // 戶口累計總盈虧（跨周期：已實現盈虧 + 現時未實現淨盈虧；若已清倉則為 已實現 + 實收股息 - 累計存倉費）
   const accountTotalPnL = currentShares > 0
     ? round2(realizedPnL + unrealizedNetPnL)
     : round2(realizedPnL + totalNetDividends - accruedCustodyFee);
-
   const totalCapitalDeployed = round2(totalBuyGross + totalBuyFees);
-  const accountTotalPnLPct = totalCapitalDeployed > 0
-    ? (accountTotalPnL / totalCapitalDeployed) * 100
-    : 0;
+  const accountTotalPnLPct = totalCapitalDeployed > 0 ? (accountTotalPnL / totalCapitalDeployed) * 100 : 0;
 
-  // 距離打和價差距
   const diffFromLivePrice = currentShares > 0 ? round2(breakEvenPrice - livePrice) : 0;
   const diffFromLivePct = currentShares > 0 && livePrice > 0 ? ((breakEvenPrice - livePrice) / livePrice) * 100 : 0;
   const diffFromAvgBuy = currentShares > 0 ? round2(breakEvenPrice - avgBuyPrice) : 0;
   const diffFromAvgBuyPct = currentShares > 0 && avgBuyPrice > 0 ? ((breakEvenPrice - avgBuyPrice) / avgBuyPrice) * 100 : 0;
 
-  // 目標盈利階梯試算表
   const capitalBase = openBuyGross + openBuyFees;
   const targetLadder = currentShares > 0
     ? [
@@ -512,23 +399,14 @@ function computeStockSummary({
           feeConfig
         });
         const vsLivePct = livePrice > 0 ? ((targetPrice - livePrice) / livePrice) * 100 : 0;
-        return {
-          ...row,
-          targetPrice,
-          vsLivePct
-        };
+        return { ...row, targetPrice, vsLivePct };
       })
     : [];
 
   return {
-    stockCode: normCode,
-    stockInfo,
-    feeConfig,
-    currentShares,
+    stockCode: normCode, stockInfo, feeConfig, currentShares,
     currentLots: stockInfo.lotSize > 0 ? currentShares / stockInfo.lotSize : 0,
-    avgBuyPrice,
-    openBuyGross: round2(openBuyGross),
-    openBuyFees: round2(openBuyFees),
+    avgBuyPrice, openBuyGross: round2(openBuyGross), openBuyFees: round2(openBuyFees),
     openBuyFeeBreakdown: {
       commission: round2(openBuyFeeBreakdown.commission),
       depositFee: round2(openBuyFeeBreakdown.depositFee),
@@ -537,46 +415,19 @@ function computeStockSummary({
       afrcLevy: round2(openBuyFeeBreakdown.afrcLevy),
       stampDuty: round2(openBuyFeeBreakdown.stampDuty)
     },
-    accruedCustodyMonths,
-    accruedCustodyFee,
-    simExtraMonths,
-    simulatedExtraCustodyFee,
-    totalCustodyMonths,
-    totalCustodyFee,
-    totalGrossDividends,
-    totalDividendFees,
-    totalNetDividends,
-    netCostToRecover,
-    baseCostToRecover,
-    breakEvenPrice,
-    baseBreakEvenPrice,
-    breakEvenSellFees,
-    livePrice,
-    marketValue,
-    estLiveSellFees,
-    liveNetCashOut,
-    unrealizedNetPnL,
-    unrealizedNetPnLPct,
-    realizedPnL: round2(realizedPnL),
-    accountTotalPnL,
-    accountTotalPnLPct,
-    totalBuyGross: round2(totalBuyGross),
-    totalBuyFees: round2(totalBuyFees),
-    totalSellGross: round2(totalSellGross),
-    totalSellFees: round2(totalSellFees),
-    diffFromLivePrice,
-    diffFromLivePct,
-    diffFromAvgBuy,
-    diffFromAvgBuyPct,
-    targetLadder,
-    enrichedTxs,
-    dividends: stockDivs
+    accruedCustodyMonths, accruedCustodyFee, simExtraMonths, simulatedExtraCustodyFee,
+    totalCustodyMonths, totalCustodyFee, totalGrossDividends, totalDividendFees, totalNetDividends,
+    netCostToRecover, baseCostToRecover, breakEvenPrice, baseBreakEvenPrice, breakEvenSellFees,
+    livePrice, marketValue, estLiveSellFees, liveNetCashOut,
+    unrealizedNetPnL, unrealizedNetPnLPct, realizedPnL: round2(realizedPnL),
+    accountTotalPnL, accountTotalPnLPct,
+    totalBuyGross: round2(totalBuyGross), totalBuyFees: round2(totalBuyFees),
+    totalSellGross: round2(totalSellGross), totalSellFees: round2(totalSellFees),
+    diffFromLivePrice, diffFromLivePct, diffFromAvgBuy, diffFromAvgBuyPct,
+    targetLadder, enrichedTxs, dividends: stockDivs
   };
 }
 
-/**
- * 溝貨模擬器：假設再買入 addLots 手 @ addPrice，對比前後平均成本與新平手價
- */
 function simulateAveragingDown({ summary, addLots, addPrice, sameDayExempt = false }) {
   const lots = Math.max(0, Number(addLots) || 0);
   const price = Math.max(0, Number(addPrice) || 0);
@@ -585,12 +436,8 @@ function simulateAveragingDown({ summary, addLots, addPrice, sameDayExempt = fal
   const addShares = lots * summary.stockInfo.lotSize;
   const addGross = round2(addShares * price);
   const addFees = calculateTradeFees({
-    type: 'BUY',
-    grossAmount: addGross,
-    lots,
-    isEtf: summary.stockInfo.isEtf,
-    sameDaySellExemptDeposit: sameDayExempt,
-    feeConfig: summary.feeConfig
+    type: 'BUY', grossAmount: addGross, lots, isEtf: summary.stockInfo.isEtf,
+    sameDaySellExemptDeposit: sameDayExempt, feeConfig: summary.feeConfig
   });
 
   const newShares = summary.currentShares + addShares;
@@ -600,59 +447,173 @@ function simulateAveragingDown({ summary, addLots, addPrice, sameDayExempt = fal
   const newNetCostToRecover = round2(newOpenBuyGross + newOpenBuyFees + summary.totalCustodyFee - summary.totalNetDividends);
 
   const newBreakEvenPrice = solveSellPriceForNetProceeds({
-    shares: newShares,
-    requiredNetProceeds: newNetCostToRecover,
-    isEtf: summary.stockInfo.isEtf,
-    feeConfig: summary.feeConfig
+    shares: newShares, requiredNetProceeds: newNetCostToRecover,
+    isEtf: summary.stockInfo.isEtf, feeConfig: summary.feeConfig
   });
 
   return {
-    addShares,
-    addGross,
-    addFee: addFees.totalFee,
-    addTotalOutlay: round2(addGross + addFees.totalFee),
-    newShares,
-    newLots: newShares / summary.stockInfo.lotSize,
-    newAvgBuyPrice,
+    addShares, addGross, addFee: addFees.totalFee, addTotalOutlay: round2(addGross + addFees.totalFee),
+    newShares, newLots: newShares / summary.stockInfo.lotSize, newAvgBuyPrice,
     avgBuyPriceDelta: round2(newAvgBuyPrice - summary.avgBuyPrice),
-    newBreakEvenPrice,
-    breakEvenDelta: round2(newBreakEvenPrice - summary.breakEvenPrice)
+    newBreakEvenPrice, breakEvenDelta: round2(newBreakEvenPrice - summary.breakEvenPrice)
+  };
+}
+
+/**
+ * 免費公開港股報價 + 2年歷史日線抓取（Web 端使用 CORS 代理與備援）
+ */
+async function fetchLiveQuoteAndHistory(stockCode) {
+  const norm = normalizeStockCode(stockCode);
+  const yahooSym = toYahooSymbol(norm);
+  const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${yahooSym}?interval=1d&range=2y`;
+
+  const proxyBuilders = [
+    (u) => `https://corsproxy.io/?url=${encodeURIComponent(u)}`,
+    (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`
+  ];
+
+  for (const build of proxyBuilders) {
+    try {
+      const resp = await fetch(build(yahooUrl), { cache: 'no-store' });
+      if (!resp.ok) continue;
+      const json = await resp.json();
+      const res = json?.chart?.result?.[0];
+      if (!res || !res.meta) continue;
+      const meta = res.meta;
+      const price = round2(meta.regularMarketPrice || 0);
+      const prevClose = round2(meta.chartPreviousClose || meta.previousClose || price);
+      const change = round2(price - prevClose);
+      const changePct = prevClose > 0 ? round2((change / prevClose) * 100) : 0;
+
+      const ts = res.timestamp || [];
+      const closes = res.indicators?.quote?.[0]?.close || [];
+      const points = [];
+      for (let i = 0; i < ts.length; i++) {
+        const c = closes[i];
+        if (c !== null && c !== undefined && Number.isFinite(c)) {
+          const d = new Date(ts[i] * 1000);
+          const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          points.push({ date: ds, close: round2(c) });
+        }
+      }
+      if (price > 0) {
+        return {
+          ok: true,
+          quote: { price, prevClose, change, changePct, updatedAt: nowTimeStr(), source: 'Yahoo Finance' },
+          history: { updatedAt: nowTimeStr(), points }
+        };
+      }
+    } catch (_e) {
+      // try next proxy
+    }
+  }
+
+  // Fallback: Tencent HK Quote
+  const tencentUrl = `https://qt.gtimg.cn/q=hk${norm}`;
+  for (const build of proxyBuilders) {
+    try {
+      const resp = await fetch(build(tencentUrl), { cache: 'no-store' });
+      if (!resp.ok) continue;
+      const txt = await resp.text();
+      const m = txt.match(/"([^"]+)"/);
+      if (!m) continue;
+      const parts = m[1].split('~');
+      const price = round2(parseFloat(parts[3]) || 0);
+      const prevClose = round2(parseFloat(parts[4]) || price);
+      if (price > 0) {
+        const change = round2(price - prevClose);
+        const changePct = prevClose > 0 ? round2((change / prevClose) * 100) : 0;
+        return {
+          ok: true,
+          quote: { price, prevClose, change, changePct, updatedAt: nowTimeStr(), source: '騰訊港股' },
+          history: null
+        };
+      }
+    } catch (_e) {
+      // ignore
+    }
+  }
+
+  return { ok: false, error: '無法連接公開報價接口，已平滑降級為手動模式' };
+}
+
+/**
+ * 歷史均價、高低位、分位數與 MA20/MA50 分析
+ */
+function analyzeHistoryRange(allPoints, rangeMode = '1Y', customStart = '', customEnd = '', currentPrice = 0) {
+  const sorted = (allPoints || []).slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+  if (sorted.length === 0) return null;
+
+  // Compute MA20 and MA50 on full dataset first
+  const enriched = sorted.map((pt, idx) => {
+    const calcMA = (n) => {
+      if (idx + 1 < n) return null;
+      let sum = 0;
+      for (let j = idx - n + 1; j <= idx; j++) sum += sorted[j].close;
+      return round2(sum / n);
+    };
+    return { ...pt, ma20: calcMA(20), ma50: calcMA(50) };
+  });
+
+  const lastDate = new Date(enriched[enriched.length - 1].date + 'T00:00:00');
+  let startStr = '';
+  let endStr = enriched[enriched.length - 1].date;
+
+  if (rangeMode === 'CUSTOM' && customStart) {
+    startStr = customStart;
+    if (customEnd) endStr = customEnd;
+  } else {
+    const d = new Date(lastDate.getTime());
+    if (rangeMode === '6M') d.setMonth(d.getMonth() - 6);
+    else if (rangeMode === '2Y') d.setFullYear(d.getFullYear() - 2);
+    else d.setFullYear(d.getFullYear() - 1);
+    startStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  const pts = enriched.filter((p) => p.date >= startStr && p.date <= endStr);
+  const used = pts.length > 0 ? pts : enriched;
+
+  let highPt = used[0], lowPt = used[0], sum = 0;
+  used.forEach((p) => {
+    if (p.close > highPt.close) highPt = p;
+    if (p.close < lowPt.close) lowPt = p;
+    sum += p.close;
+  });
+  const avgPrice = round2(sum / used.length);
+  const refPrice = currentPrice > 0 ? currentPrice : used[used.length - 1].close;
+  const span = highPt.close - lowPt.close;
+  const percentile = span > 0 ? clamp(Math.round(((refPrice - lowPt.close) / span) * 100), 0, 100) : 50;
+  const zoneLabel = percentile <= 30 ? '偏近低位' : percentile >= 70 ? '偏近高位' : '中位區間';
+
+  return {
+    points: used,
+    high: highPt.close,
+    highDate: highPt.date,
+    low: lowPt.close,
+    lowDate: lowPt.date,
+    avgPrice,
+    percentile,
+    zoneLabel,
+    refPrice
   };
 }
 
 /**
  * 廣東話語音記帳解析器
- * 支援例子：「今日買咗 2800 兩手 22個半」、「尋日賣出 02800 一手 24蚊8毫」、「買 700 3手 380.5」
  */
 function parseCantoneseVoiceInput(transcript) {
   const raw = String(transcript || '').trim();
-  const result = {
-    raw,
-    type: null,
-    stockCode: null,
-    lots: null,
-    price: null,
-    date: todayISO()
-  };
+  const result = { raw, type: null, stockCode: null, lots: null, price: null, date: todayISO() };
   if (!raw) return result;
 
-  // 1. 日期解析
   const now = new Date();
-  if (/尋日|琴日|昨日|昨天/.test(raw)) {
-    now.setDate(now.getDate() - 1);
-  } else if (/前日|前天/.test(raw)) {
-    now.setDate(now.getDate() - 2);
-  }
+  if (/尋日|琴日|昨日|昨天/.test(raw)) now.setDate(now.getDate() - 1);
+  else if (/前日|前天/.test(raw)) now.setDate(now.getDate() - 2);
   result.date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
-  // 2. 買賣方向
-  if (/賣出|賣咗|沽出|沽咗|賣|沽|sell/i.test(raw)) {
-    result.type = 'SELL';
-  } else if (/買入|買咗|入貨|買|入|buy/i.test(raw)) {
-    result.type = 'BUY';
-  }
+  if (/賣出|賣咗|沽出|沽咗|賣|沽|sell/i.test(raw)) result.type = 'SELL';
+  else if (/買入|買咗|入貨|買|入|buy/i.test(raw)) result.type = 'BUY';
 
-  // 中文數字轉阿拉伯數字輔助
   const cnMap = { '零': 0, '〇': 0, '一': 1, '二': 2, '兩': 2, '两': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9 };
   function parseCnInt(str) {
     if (!str) return null;
@@ -664,18 +625,13 @@ function parseCantoneseVoiceInput(transcript) {
     if (str.startsWith('卅')) return 30 + (cnMap[str[1]] || 0);
     if (str.includes('十')) {
       const [a, b] = str.split('十');
-      const tens = a ? (cnMap[a] || 1) : 1;
-      const ones = b ? (cnMap[b] || 0) : 0;
-      return tens * 10 + ones;
+      return (a ? (cnMap[a] || 1) : 1) * 10 + (b ? (cnMap[b] || 0) : 0);
     }
     let val = 0;
-    for (const ch of str) {
-      if (cnMap[ch] !== undefined) val = val * 10 + cnMap[ch];
-    }
+    for (const ch of str) if (cnMap[ch] !== undefined) val = val * 10 + cnMap[ch];
     return val > 0 ? val : null;
   }
 
-  // 3. 股票代號（3-5位數字，優先匹配常見代號或「號」前數字）
   let working = raw;
   const codeMatch = working.match(/(?:^|[^\d.])(\d{3,5})(?:號|号)?(?=$|[^\d.])/);
   if (codeMatch) {
@@ -683,7 +639,6 @@ function parseCantoneseVoiceInput(transcript) {
     working = working.replace(codeMatch[0], ' ');
   }
 
-  // 4. 手數（例如「兩手」、「3手」、「10手」）
   const lotsMatch = working.match(/(\d+|[一二兩两三四五六七八九十廿卅]+)\s*手/);
   if (lotsMatch) {
     const parsedLots = parseCnInt(lotsMatch[1]);
@@ -691,7 +646,6 @@ function parseCantoneseVoiceInput(transcript) {
     working = working.replace(lotsMatch[0], ' ');
   }
 
-  // 5. 價格（例如「22個半」、「24蚊8毫」、「23.45」、「24蚊」）
   const halfMatch = working.match(/(\d+|[一二兩两三四五六七八九十廿卅]+)\s*(?:個|蚊|元|塊)\s*半/);
   if (halfMatch) {
     const base = parseCnInt(halfMatch[1]);
@@ -707,23 +661,55 @@ function parseCantoneseVoiceInput(transcript) {
       result.price = round2(p);
     } else {
       const decMatch = working.match(/(\d+\.\d{1,3})/);
-      if (decMatch) {
-        result.price = parseFloat(decMatch[1]);
-      } else {
+      if (decMatch) result.price = parseFloat(decMatch[1]);
+      else {
         const numMatch = working.match(/(\d{1,4})/);
-        if (numMatch) {
-          result.price = parseFloat(numMatch[1]);
-        }
+        if (numMatch) result.price = parseFloat(numMatch[1]);
       }
     }
   }
-
   return result;
 }
 
 /**
- * 檢查是否處於 02800 盈富基金半年除淨提示期（每年 4 月及 10 月）
+ * 恒生交易確認書 / 派息通知書文字解析器（供 OCR 或貼上單據文字使用）
  */
+function parseHangSengStatementText(rawText) {
+  const txt = String(rawText || '');
+  const res = {
+    isDividend: /股息|派息|Dividend/i.test(txt),
+    type: /賣出|沽出|SELL/i.test(txt) ? 'SELL' : 'BUY',
+    stockCode: null,
+    date: todayISO(),
+    shares: null,
+    price: null,
+    fee: null
+  };
+
+  const dateM = txt.match(/(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})/) || txt.match(/(\d{1,2})[-/.](\d{1,2})[-/.](20\d{2})/);
+  if (dateM) {
+    if (dateM[1].length === 4) {
+      res.date = `${dateM[1]}-${dateM[2].padStart(2, '0')}-${dateM[3].padStart(2, '0')}`;
+    } else {
+      res.date = `${dateM[3]}-${dateM[2].padStart(2, '0')}-${dateM[1].padStart(2, '0')}`;
+    }
+  }
+
+  const codeM = txt.match(/(?:代號|編號|Stock|Code|HK)[:：\s]*0?(\d{4,5})/i) || txt.match(/\b(0\d{4}|[1-9]\d{3})\b/);
+  if (codeM) res.stockCode = normalizeStockCode(codeM[1]);
+
+  const shM = txt.match(/(?:股數|數量|Quantity|Shares)[:：\s]*([\d,]+)/i) || txt.match(/([\d,]{3,7})\s*(?:股|Shares)/i);
+  if (shM) res.shares = parseInt(shM[1].replace(/,/g, ''), 10);
+
+  const priceM = txt.match(/(?:成交價|單價|Price|@)[:：\s]*(?:HK\$|HKD|\$)?\s*(\d+(?:\.\d{1,4})?)/i);
+  if (priceM) res.price = parseFloat(priceM[1]);
+
+  const feeM = txt.match(/(?:總費用|手續費|佣金及雜費|Total\s*Charges|Commission)[:：\s]*(?:HK\$|HKD|\$)?\s*(\d+(?:\.\d{1,2})?)/i);
+  if (feeM) res.fee = parseFloat(feeM[1]);
+
+  return res;
+}
+
 function getTrackerDividendReminder(dateObj = new Date()) {
   const m = dateObj.getMonth() + 1;
   if (m === 4 || m === 5) {
@@ -743,9 +729,22 @@ function getTrackerDividendReminder(dateObj = new Date()) {
   return { active: false, period: '', message: '' };
 }
 
-/**
- * 建立預設範例資料（方便即時體驗，亦可一鍵清空）
- */
+function generateInitialSampleHistory() {
+  // 建立最近 1 年參考日線（首次按「刷新即時股價」後會立即以 Yahoo Finance 2 年真實日線覆蓋）
+  const pts = [];
+  const baseDate = new Date();
+  let price = 20.80;
+  for (let i = 260; i >= 0; i--) {
+    const d = new Date(baseDate.getTime() - i * 86400000);
+    if (d.getDay() === 0 || d.getDay() === 6) continue;
+    const wave = Math.sin(i / 22) * 0.16 + Math.cos(i / 47) * 0.08 + 0.012;
+    price = clamp(round2(price + wave), 18.4, 25.6);
+    const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    pts.push({ date: ds, close: price });
+  }
+  return pts;
+}
+
 function createSampleData() {
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -757,66 +756,50 @@ function createSampleData() {
       themeMode: 'SYSTEM',
       colorScheme: 'GREEN_UP_RED_DOWN',
       defaultStockCode: '02800',
+      autoRefreshOnLaunch: true,
+      alertBreakEven: false,
+      alertTargetPrice: null,
       customStocks: []
     },
-    marketPrices: {
-      '02800': 23.60
+    marketPrices: { '02800': 23.60 },
+    liveQuotes: {
+      '02800': { price: 23.60, prevClose: 23.35, change: 0.25, changePct: 1.07, updatedAt: '範例預設（按刷新抓取即時報價）', source: '範例' }
     },
+    priceHistoryCache: {
+      '02800': { updatedAt: '範例參考（按刷新載入真實 2 年日線）', points: generateInitialSampleHistory() }
+    },
+    pnlHistory: [
+      { date: '2026-08-01', stockCode: '02800', netPnL: -320, livePrice: 21.90 },
+      { date: '2026-09-15', stockCode: '02800', netPnL: 480, livePrice: 22.45 },
+      { date: '2026-10-20', stockCode: '02800', netPnL: 1120, livePrice: 22.90 },
+      { date: '2026-11-30', stockCode: '02800', netPnL: 2150, livePrice: 23.25 },
+      { date: '2026-12-28', stockCode: '02800', netPnL: 2749, livePrice: 23.60 }
+    ],
     transactions: [
       {
-        id: 'sample_tx_1',
-        type: 'BUY',
-        stockCode: '02800',
-        date: '2026-01-15',
-        lots: 2,
-        lotSize: 500,
-        shares: 1000,
-        price: 22.50,
-        sameDaySellExemptDeposit: false,
-        brokerPresetAtTrade: 'HSB_PRESTIGE',
-        feeOverride: null,
-        note: '範例：首注吸納盈富基金'
+        id: 'sample_tx_1', type: 'BUY', stockCode: '02800', date: '2026-01-15',
+        lots: 2, lotSize: 500, shares: 1000, price: 22.50,
+        sameDaySellExemptDeposit: false, brokerPresetAtTrade: 'HSB_PRESTIGE',
+        feeOverride: null, note: '範例：首注吸納盈富基金'
       },
       {
-        id: 'sample_tx_2',
-        type: 'BUY',
-        stockCode: '02800',
-        date: '2026-06-18',
-        lots: 1,
-        lotSize: 500,
-        shares: 500,
-        price: 21.80,
-        sameDaySellExemptDeposit: false,
-        brokerPresetAtTrade: 'HSB_PRESTIGE',
-        feeOverride: null,
-        note: '範例：回調加注一手拉低成本'
+        id: 'sample_tx_2', type: 'BUY', stockCode: '02800', date: '2026-06-18',
+        lots: 1, lotSize: 500, shares: 500, price: 21.80,
+        sameDaySellExemptDeposit: false, brokerPresetAtTrade: 'HSB_PRESTIGE',
+        feeOverride: null, note: '範例：回調加注一手拉低成本'
       }
     ],
     dividends: [
       {
-        id: 'sample_div_1',
-        stockCode: '02800',
-        exDate: '2026-04-29',
-        payDate: '2026-05-29',
-        mode: 'PER_SHARE',
-        sharesAtRecord: 1000,
-        dividendPerShare: 0.28,
-        grossAmount: 280.0,
-        fee: 30.0,
-        netAmount: 250.0,
+        id: 'sample_div_1', stockCode: '02800', exDate: '2026-04-29', payDate: '2026-05-29',
+        mode: 'PER_SHARE', sharesAtRecord: 1000, dividendPerShare: 0.28,
+        grossAmount: 280.0, fee: 30.0, netAmount: 250.0,
         note: '範例：2026年中期派息（恒生代收費 HK$30）'
       },
       {
-        id: 'sample_div_2',
-        stockCode: '02800',
-        exDate: '2026-10-29',
-        payDate: '2026-11-30',
-        mode: 'PER_SHARE',
-        sharesAtRecord: 1500,
-        dividendPerShare: 0.72,
-        grossAmount: 1080.0,
-        fee: 30.0,
-        netAmount: 1050.0,
+        id: 'sample_div_2', stockCode: '02800', exDate: '2026-10-29', payDate: '2026-11-30',
+        mode: 'PER_SHARE', sharesAtRecord: 1500, dividendPerShare: 0.72,
+        grossAmount: 1080.0, fee: 30.0, netAmount: 1050.0,
         note: '範例：2026年末期派息'
       }
     ]
@@ -834,9 +817,15 @@ function createEmptyData(existingSettings = null) {
       themeMode: 'SYSTEM',
       colorScheme: 'GREEN_UP_RED_DOWN',
       defaultStockCode: '02800',
+      autoRefreshOnLaunch: true,
+      alertBreakEven: false,
+      alertTargetPrice: null,
       customStocks: []
     },
     marketPrices: { '02800': 23.00 },
+    liveQuotes: {},
+    priceHistoryCache: {},
+    pnlHistory: [],
     transactions: [],
     dividends: []
   };
@@ -845,72 +834,40 @@ function createEmptyData(existingSettings = null) {
 function generateCSV(data) {
   const headers = ['紀錄類型', '股票代號', '日期', '手數', '股數', '單價/每股息(HK$)', '總金額(HK$)', '手續費(HK$)', '淨額(HK$)', '備註'];
   const rows = [headers];
-
   const feeConfig = getActiveFeeConfig(data.settings);
   (data.transactions || []).forEach((tx) => {
     const info = getStockInfo(tx.stockCode, data.settings?.customStocks);
     const gross = round2(tx.shares * tx.price);
     const fees = calculateTradeFees({
-      type: tx.type,
-      grossAmount: gross,
-      lots: tx.lots,
-      isEtf: info.isEtf,
+      type: tx.type, grossAmount: gross, lots: tx.lots, isEtf: info.isEtf,
       sameDaySellExemptDeposit: tx.sameDaySellExemptDeposit,
       feeConfig: BROKER_PRESETS[tx.brokerPresetAtTrade] || feeConfig
     });
     const totalFee = tx.feeOverride !== null && tx.feeOverride !== undefined ? Number(tx.feeOverride) : fees.totalFee;
     const net = tx.type === 'BUY' ? -(gross + totalFee) : (gross - totalFee);
     rows.push([
-      tx.type === 'BUY' ? '買入' : '賣出',
-      `'${normalizeStockCode(tx.stockCode)}`,
-      tx.date,
-      tx.lots,
-      tx.shares,
-      tx.price,
-      gross,
-      totalFee,
-      round2(net),
-      (tx.note || '').replace(/"/g, '""')
+      tx.type === 'BUY' ? '買入' : '賣出', `'${normalizeStockCode(tx.stockCode)}`, tx.date,
+      tx.lots, tx.shares, tx.price, gross, totalFee, round2(net), (tx.note || '').replace(/"/g, '""')
     ]);
   });
-
   (data.dividends || []).forEach((d) => {
     rows.push([
-      '派息',
-      `'${normalizeStockCode(d.stockCode)}`,
-      d.payDate || d.exDate || '',
-      '',
-      d.sharesAtRecord || '',
-      d.dividendPerShare || '',
-      d.grossAmount,
-      d.fee,
-      d.netAmount,
+      '派息', `'${normalizeStockCode(d.stockCode)}`, d.payDate || d.exDate || '', '',
+      d.sharesAtRecord || '', d.dividendPerShare || '', d.grossAmount, d.fee, d.netAmount,
       (d.note || '').replace(/"/g, '""')
     ]);
   });
-
   return '\uFEFF' + rows.map((r) => r.map((c) => `"${c}"`).join(',')).join('\r\n');
 }
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    APP_VERSION,
-    SCHEMA_VERSION,
-    STOCK_DICTIONARY,
-    BROKER_PRESETS,
-    normalizeStockCode,
-    getStockInfo,
-    getActiveFeeConfig,
-    calculateTradeFees,
-    calculateDividendFee,
-    calculateCustodyMonths,
-    solveSellPriceForNetProceeds,
-    computeStockSummary,
-    simulateAveragingDown,
-    parseCantoneseVoiceInput,
-    getTrackerDividendReminder,
-    createSampleData,
-    createEmptyData,
-    generateCSV
+    APP_VERSION, SCHEMA_VERSION, STOCK_DICTIONARY, BROKER_PRESETS,
+    normalizeStockCode, toYahooSymbol, getStockInfo, getActiveFeeConfig,
+    calculateTradeFees, calculateDividendFee, calculateCustodyMonths,
+    solveSellPriceForNetProceeds, computeStockSummary, simulateAveragingDown,
+    fetchLiveQuoteAndHistory, analyzeHistoryRange, parseCantoneseVoiceInput,
+    parseHangSengStatementText, getTrackerDividendReminder, createSampleData,
+    createEmptyData, generateCSV
   };
 }
